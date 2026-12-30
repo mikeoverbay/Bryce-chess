@@ -4,14 +4,51 @@ const swing = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k,
 const put = (o, P, key) => { o.now = P; o.pose = Figures.paletteOf(o.v & 7, P); o.poseKey = key; }, pose = (o, clip, t) => put(o, Figures.poseOf(o.v & 7, clip, t), clip + t.toFixed(3));
 const fadeStep = (o, k) => { if (k < 1) put(o, Figures.lerp(Figures.poseOf(o.v & 7), o.now, k), o.poseKey + k.toFixed(2)); };      // in and out of the standing pose
 const settle = o => { o.pose = o.poseKey = o.now = o.face = undefined; };
-const stride = (o, d) => pose(o, 'walk', d / ((o.v & 7) === 2 ? 1.5 : .95));
+const big = k => view.sizeOf(k), stride = (o, d) => pose(o, 'walk', d / ((o.v & 7) === 2 ? 1.5 : .95) / big(o.v & 7));
 // how high somebody stands between here and there (0: the way is free)
 function inTheWay(a, b, not) {
   const dx = b.x - a.x, dz = b.z - a.z, L = dx * dx + dz * dz; let h = 0;
-  for (const p of view.pieces) { if (p === a || p === not || p.sq < 0) continue; const k = ((p.x - a.x) * dx + (p.z - a.z) * dz) / L; if (k > .1 && k < .93 && Math.hypot(a.x + dx * k - p.x, a.z + dz * k - p.z) < .5) h = Math.max(h, view.tools.TALL[p.v & 7] + .12); } return h;
+  for (const p of view.pieces) { if (p === a || p === not || p.sq < 0) continue; const k = ((p.x - a.x) * dx + (p.z - a.z) * dz) / L; if (k > .1 && k < .93 && Math.hypot(a.x + dx * k - p.x, a.z + dz * k - p.z) < .5) h = Math.max(h, view.tools.TALL[p.v & 7] * big(p.v & 7) + .12); } return h;
 }
 // the horse at part s of its way: a gallop, or one great leap
 function ride(o, s, D, over) { if (!over) { o.y = 0; stride(o, s * D); return; } const u = Math.min(1, Math.max(0, (s - .06) / .86)); o.y = over * 4 * u * (1 - u); pose(o, 'leap', u); }
+
+let pace = 1;                                                // a robot battle makes walks and fights go this many times faster
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Figures walk to their new square, and the knight rides; it jumps when somebody is in the way. Castles, and pieces that leave the board, hop.
+function walk(o, goal) {
+  settle(o); if (calm || document.hidden) { Object.assign(o, goal); o.move = null; return; }
+  const D = Math.hypot(goal.x - o.x, goal.z - o.z), k = o.v & 7, march = !view.wooden && k !== 4 && D > .7 && o.y < .05 && goal.y === 0 && o.scale === 1;
+  o.move = { a: { x: o.x, y: o.y, z: o.z, scale: o.scale }, b: goal, D, march, t: performance.now(), long: march ? Math.min(1900, 420 + D * (k === 2 ? 370 : 480)) / pace : 420 / pace, over: march && k === 2 ? inTheWay(o, goal) : 0, hop: Math.min(1.1, .25 + .12 * D) }; tick();
+}
+let ticking = false;
+function tick() {
+  if (ticking) return; ticking = true;
+  const step = () => {
+    let more = false; const now = performance.now();
+    for (const o of view.pieces) if (o.move) {
+      const { a, b, t, hop, long, march, D, over } = o.move, k = Math.min(1, (now - t) / long);
+      if (march) { const s = glide((k - .1) / .82), way = Math.atan2(b.x - a.x, b.z - a.z); o.x = a.x + (b.x - a.x) * s; o.z = a.z + (b.z - a.z) * s; o.face = k < .8 ? swing(o.rot, way, ease(k / .16)) : swing(way, o.rot, ease((k - .8) / .2)); if ((o.v & 7) === 2) ride(o, s, D, over); else stride(o, s * D); fadeStep(o, Math.min(ease(k / .14), ease((1 - k) / .14))); }
+      else { const e = ease(k); for (const q of ['x', 'y', 'z', 'scale']) o[q] = a[q] + (b[q] - a[q]) * e; o.y += Math.sin(Math.PI * k) * hop; }
+      if (k < 1) more = true; else { Object.assign(o, b); o.move = null; settle(o); }
+    }
+    view.draw(); if (more) requestAnimationFrame(step); else ticking = false;
+  };
+  requestAnimationFrame(step);
+}
+
+// the slider for the size of the living pieces; both pages have one
+function sizer() {
+  const e = document.getElementById('size'), n = document.getElementById('sized'), put = v => { view.figure = v / 100; e.value = v; n.textContent = v + '%'; view.draw(); }, was = +localStorage.getItem('bryce-chess-size');
+  put(was >= 80 && was <= 200 ? was : 125); e.oninput = () => { put(+e.value); localStorage.setItem('bryce-chess-size', e.value); };
+}
+
+// the full screen button on both pages; F11 is the browser's own
+function fuller() {
+  const b = document.getElementById('full'), flip = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
+  b.onclick = flip;
+  document.addEventListener('fullscreenchange', () => { b.textContent = document.fullscreenElement ? 'Leave full screen' : 'Full screen'; });
+}
 
 let ear = null;
 function sound(kind) {                                        // made on the spot
@@ -60,7 +97,7 @@ function fight(a, b, done) {
   const mine_ = Math.sin(view.yaw) * dz - Math.cos(view.yaw) * dx >= 0 ? 1 : -1, crowd = s => view.pieces.filter(p => { if (p === a || p === b || p.sq < 0) return false; const u = (p.x - ax) * dx + (p.z - az) * dz, v = ((p.x - ax) * dz - (p.z - az) * dx) * s; return v > .3 && v < 3.4 && (ka === 5 ? u > D * .3 + v * .3 && u < D + .4 + v : u > -.8 - v * .5 && u < D + .4 - v * .2); }).length, near = crowd(mine_) > crowd(-mine_) ? -mine_ : mine_, sx = dz * near, sz = -dx * near;      // the side where the player sits
   // it falls where there is room: straight back if it can, else towards the player, else away
   const open = ([x, z]) => { const s = view.square([bx + x, bz + z]); return !view.pieces.some(p => p !== a && p.sq >= 0 && (p.sq === s || Math.hypot(p.x - bx - x, p.z - bz - z) < .5)); }, drop = [[dx, dz], [sx, sz], [-sx, -sz], [-dx, -dz]].find(open) || [dx, dz];
-  const castle = kb === 4, chest = castle ? .8 : kb === 2 ? .98 : .74 * Figures.SCALE[kb], tall = [0, .9, 1, 1.1, 1.2, 1.2, 1.25][kb], heard = {}, once = (k, f) => { if (!heard[k]) { heard[k] = 1; f(); } };
+  const castle = kb === 4, chest = (castle ? .8 : kb === 2 ? .98 : .74 * Figures.SCALE[kb]) * big(kb), tall = [0, .9, 1, 1.1, 1.2, 1.2, 1.25][kb] * big(kb), heard = {}, once = (k, f) => { if (!heard[k]) { heard[k] = 1; f(); } };
   const view_ = ka === 5 ? [.72, .72] : [1, -.42];                                    // the queen is seen from her victim's side
   let back = 0, hit = 0, fell = 0, from = [bx, 0, bz], bits = [], burnt = false, turned = way + Math.PI;
   const t0 = performance.now(), chips = (p, tint, n = 16) => { for (let i = 0; i < n; i++) bits.push({ t: hit, p0: [...p], v: [dx * (.4 + Math.random() * 1.6) + (Math.random() - .5) * 1.6, .8 + Math.random() * 2, dz * (.4 + Math.random() * 1.6) + (Math.random() - .5) * 1.6], s: .008 + Math.random() * .014, axis: [Math.random(), Math.random(), .3], w: 6 + Math.random() * 14, seed: i, tint }); };
@@ -68,14 +105,14 @@ function fight(a, b, done) {
   // s seconds after the blow: the beaten piece goes down
   function down(s) {
     if (castle) { const f = Math.min(1, s / .62), rock = s > .62 ? Math.abs(Math.sin((s - .62) * 11)) * Math.exp(-(s - .62) * 6) * .1 : 0; b.tip = { dir: drop, a: Math.PI / 2 * .985 * f * f * (.35 + .65 * f) - rock }; }
-    else { const lie = kb === 2 ? Math.atan2(drop[1], -drop[0]) : Math.atan2(-drop[0], -drop[1]), e = ease(s / .6), far = kb === 2 ? .05 : .34; b.face = swing(turned, lie, ease(s / .4)); pose(b, 'die', Math.min(1, (from[1] > .1 ? .14 : 0) + s)); b.x = from[0] + (bx + drop[0] * far - from[0]) * e; b.z = from[2] + (bz + drop[1] * far - from[2]) * e; b.y = Math.max(0, from[1] - 4.9 * s * s); }
+    else { const lie = kb === 2 ? Math.atan2(drop[1], -drop[0]) : Math.atan2(-drop[0], -drop[1]), e = ease(s / .6), far = kb === 2 ? .05 : .34 * big(kb); b.face = swing(turned, lie, ease(s / .4)); pose(b, 'die', Math.min(1, (from[1] > .1 ? .14 : 0) + s)); b.x = from[0] + (bx + drop[0] * far - from[0]) * e; b.z = from[2] + (bz + drop[1] * far - from[2]) * e; b.y = Math.max(0, from[1] - 4.9 * s * s); }
     if (s > .62) once('down', () => sound('thud')); view.puffs = dust(bx, bz, drop, s - .62, tall);
   }
   const TURN = .42; let plan;
   if (ka === 4) plan = shoot(); else if (ka === 5) plan = burn(); else if (ka === 2) plan = charge(); else plan = strike();
 
   function strike() {                                         // spear, crook or sword
-    const R = Figures.REACH[ka] + (castle || kb === 2 ? .1 : 0), d1 = Math.max(0, D - R), walkFor = d1 / Math.max(1.7, d1 / 1.7), go = TURN + walkFor, blow = go + Figures.HIT[ka], len = Figures.length(ka, 'attack'), on = Math.max(go + len, blow + 1.05), rest = D - d1, end = on + .25 + rest / 1.5;
+    const R = Figures.REACH[ka] * big(ka) + (castle || kb === 2 ? .1 : 0), d1 = Math.max(0, D - R), walkFor = d1 / Math.max(1.7, d1 / 1.7), go = TURN + walkFor, blow = go + Figures.HIT[ka], len = Figures.length(ka, 'attack'), on = Math.max(go + len, blow + 1.05), rest = D - d1, end = on + .25 + rest / 1.5;
     return t => {
       if (t < go) { const s = glide((t - TURN) / Math.max(.01, walkFor)) * d1; step(s); if (t > TURN && d1 > .05) { stride(a, s); fadeStep(a, Math.min(ease((t - TURN) / .15), ease((go - t) / .15))); once('w' + Math.floor(s / .475), () => sound('step')); } }
       else if (t < go + len) { step(d1); pose(a, 'attack', t - go); if (t > blow - .25) once('air', () => sound('whoosh')); }
@@ -87,7 +124,7 @@ function fight(a, b, done) {
   }
 
   function charge() {                                         // the lancer: gallop or leap, right through, up in the air, and off
-    const over = inTheWay(a, b, b), stop = D - .62, run = over ? 1.15 : .75 + stop * .3, L = 1.08 * Figures.SCALE[2], arrive = TURN + run, carry = !castle && kb !== 2; let r0 = 1.4, r1 = 0, off = 0, end = 1e9;
+    const over = inTheWay(a, b, b), tail = .62 * big(2), stop = D - tail, run = over ? 1.15 : .75 + stop * .3, L = 1.08 * Figures.SCALE[2] * big(2), arrive = TURN + run, carry = !castle && kb !== 2; let r0 = 1.4, r1 = 0, off = 0, end = 1e9;
     const lance = (P, k, up) => Figures.lerp(P, { ...P, armR: [-1.15, 0, -.3], foreR: [-.65, 0, 0], shield: [0, .3, 0], weapon: [r0 - up, r1, 0] }, k);
     return t => {
       const k = Math.min(1, Math.max(0, (t - TURN) / run)), s = k * (.5 + .5 * k), low = ease((t - .15) / .55), up = carry && hit ? .62 * ease((t - arrive - .05) / .45) : 0; let P;
@@ -99,7 +136,7 @@ function fight(a, b, done) {
         const h = T.point(a, 'weapon'), v = norm(sub(T.point(a, 'weapon', [0, 1, 0]), h)), m = Math.max(0, Math.min(1, (t - hit) / .16)), hold = L - .4 * m, p = h.map((x, i) => x + v[i] * hold), stay = mix([bx, chest, bz], p, ease((t - hit) / .16));      // the point comes out of the back
         b.x = stay[0]; b.z = stay[2]; b.y = Math.max(0, stay[1] - chest); pose(b, 'die', .1 + .06 * Math.sin((t - hit) * 9) * Math.exp(-(t - hit) * 2)); if (t > arrive + .85) { off = fell = t; from = [b.x, b.y, b.z]; sound('whoosh'); }
       }
-      if (fell) { down(t - fell); const on = Math.max(fell + .8, arrive + .5); end = on + 1.05; if (t > fell && t < on) put(a, lance(P, 1 - ease((t - fell) / .6), up), 'e' + t); if (t >= on) { const s2 = glide((t - on) / .6) * .62; step(stop + s2); stride(a, s2); fadeStep(a, Math.min(ease((t - on) / .15), ease((on + .75 - t) / .25))); if (t > on + .75) pose(a, 'stand', 0); once('r' + Math.floor(s2 / .3), () => sound('hoof')); } }
+      if (fell) { down(t - fell); const on = Math.max(fell + .8, arrive + .5); end = on + 1.05; if (t > fell && t < on) put(a, lance(P, 1 - ease((t - fell) / .6), up), 'e' + t); if (t >= on) { const s2 = glide((t - on) / .6) * tail; step(stop + s2); stride(a, s2); fadeStep(a, Math.min(ease((t - on) / .15), ease((on + .75 - t) / .25))); if (t > on + .75) pose(a, 'stand', 0); once('r' + Math.floor(s2 / .3), () => sound('hoof')); } }
       return t > end;
     };
   }
@@ -124,7 +161,7 @@ function fight(a, b, done) {
   }
 
   function shoot() {                                          // the castle's ballista
-    const { inverse, mul, aim, PIVOT, chain } = T, high = [0, .62, 1.0, .8, .9, .86, .92][kb], start = [ax + dx * .12, PIVOT + .03, az + dz * .12], mark = [bx - dx * .1, high, bz - dz * .1], v = norm(sub(mark, start)), far = Math.hypot(...sub(mark, start)), turn = swing(0, way - a.rot, 1), up = Math.asin(v[1]);
+    const { inverse, mul, aim, PIVOT, chain } = T, high = [0, .62, 1.0, .8, .9, .86, .92][kb] * big(kb), start = [ax + dx * .12, (PIVOT + .03) * big(4), az + dz * .12], mark = [bx - dx * .1, high, bz - dz * .1], v = norm(sub(mark, start)), far = Math.hypot(...sub(mark, start)), turn = swing(0, way - a.rot, 1), up = Math.asin(v[1]);
     const FIRE = 1.75, LAND = FIRE + .16 + far * .055, shot1 = { eye: [ax - dx * 1.25 + sx * 1.5, 2.25, az - dz * 1.25 + sz * 1.5], at: [ax + dx * .3, 1.12, az + dz * .3] }, shot2 = { eye: [bx - dx * 1.5 + sx * 2.3, 1.9, bz - dz * 1.5 + sz * 2.3], at: [bx + dx * .25, .5, bz + dz * .25] };
     return t => {
       const c = ease((t - FIRE + .05) / (LAND - FIRE + .25)); view.cine = { k: back, eye: mix(shot1.eye, shot2.eye, c), at: mix(shot1.at, shot2.at, c) };
@@ -138,15 +175,15 @@ function fight(a, b, done) {
 
   const finish = whole => {
     if (!fighting) return; fighting = null; if (whole === true && !burnt) lay(b); b.gone = whole === true; b.burn = 0; settle(a); settle(b); a.y = 0; if (ka !== 4) { a.x = bx; a.z = bz; } a.aim = b.tip = b.pin = null; if (b.gone) b.y = -.42; view.bolts = []; view.bits = []; view.puffs = []; view.flame = null;
-    done(); const t = performance.now(), c = view.cine, f = () => { if (fighting || !c) return; const k = ease((performance.now() - t) / 800); view.cine = k < 1 ? { ...c, k: back * (1 - k) } : null; view.draw(); if (k < 1) requestAnimationFrame(f); }; f();
+    done(); const t = performance.now(), c = view.cine, f = () => { if (fighting || !c) return; const k = ease((performance.now() - t) / 800 * pace); view.cine = k < 1 ? { ...c, k: back * (1 - k) } : null; view.draw(); if (k < 1) requestAnimationFrame(f); }; f();
   };
   fighting = { skip: finish }; show(); view.marks.fill(0);
   const frame = () => {
-    if (!fighting) return; const t = (performance.now() - t0) / 1000; back = ease(t / .9);
+    if (!fighting) return; const t = (performance.now() - t0) / 1000 * pace; back = ease(t / .9);
     if (ka !== 4) a.face = swing(a.rot, way, ease(t / .35)); if (!castle && !hit) b.face = swing(b.rot, way + Math.PI, ease((t - .15) / .45));
     const over = plan(t);
     view.bits = bits.map(q => { let s = t - q.t, y = q.p0[1] + q.v[1] * s - 4.9 * s * s; const stop = (q.v[1] + Math.sqrt(q.v[1] ** 2 + 19.6 * q.p0[1])) / 9.8; if (y < q.s * .6) { y = q.s * .6; s = stop; } return { ...q, p: [q.p0[0] + q.v[0] * s, y, q.p0[2] + q.v[2] * s], a: q.w * s }; });
-    if (ka !== 4) { const apart = Math.hypot(a.x - bx, a.z - bz), rise = Math.max(0, a.y), lean = hit ? .3 * ease((t - hit) / .9) : 0, m = [(a.x + bx) / 2 + drop[0] * lean, .62 + rise * .5 - lean * .4, (a.z + bz) / 2 + drop[1] * lean], w = 2.25 + apart * .78 + rise * 1.1; view.cine = { k: back, at: m, eye: [m[0] + sx * w * view_[0] + dx * w * view_[1], 1.5 + apart * .42 + rise * .4, m[2] + sz * w * view_[0] + dz * w * view_[1]] }; }
+    if (ka !== 4) { const apart = Math.hypot(a.x - bx, a.z - bz), rise = Math.max(0, a.y), lean = hit ? .3 * ease((t - hit) / .9) : 0, m = [(a.x + bx) / 2 + drop[0] * lean, .62 + rise * .5 - lean * .4, (a.z + bz) / 2 + drop[1] * lean], w = (2.25 + apart * .78 + rise * 1.1) * Math.max(1, big(ka) * .92); view.cine = { k: back, at: m, eye: [m[0] + sx * w * view_[0] + dx * w * view_[1], 1.5 + apart * .42 + rise * .4, m[2] + sz * w * view_[0] + dz * w * view_[1]] }; }
     view.draw(); if (over) finish(true); else requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);

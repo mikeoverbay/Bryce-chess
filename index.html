@@ -4,46 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bryce's Chess Set</title>
-<style>
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#080b09;color:#efe6d6;font:16px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden}
-#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
-#view.piece{cursor:pointer}#view.hold{cursor:grabbing}
-header,footer{position:fixed;left:0;right:0;padding:14px 18px;pointer-events:none}
-header{top:0;background:linear-gradient(#080b09f2 45%,#080b0900)}
-footer{transition:opacity .3s}body.fight footer{opacity:0;pointer-events:none}
-footer{bottom:0;background:linear-gradient(#080b0900,#080b09f2 40%);padding-top:34px}
-h1{margin:0;font:600 25px/1.15 Georgia,serif;color:#e2b869}
-#status{margin:5px 0 0;font-size:19px;font-weight:600}
-#say{margin:3px 0 0;min-height:1.4em;max-width:62ch;color:#d5cbb9;text-wrap:pretty}
-#opening{margin:3px 0 0;font-size:14px;color:#a79d8a}
-body.fight .row{pointer-events:none}
-.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;pointer-events:auto}
-.row+.row{margin-top:9px}
-label{display:grid;gap:3px;font-size:13px;color:#c0b59f;flex:1 1 84px;min-width:0;max-width:210px}
-body.fight #dress{display:none}
-select{width:100%;min-width:0;text-overflow:ellipsis}
-button,select{font:inherit;color:#efe6d6;background:#1b201c;border:1px solid #4a4a3b;border-radius:7px;padding:9px 13px;min-height:42px;cursor:pointer}
-button{flex:1 1 auto;max-width:170px;white-space:nowrap}
-@media(max-width:480px){header,footer{padding-left:12px;padding-right:12px}button,select{padding:8px 7px;font-size:15px}.row{gap:6px}#tip{font-size:12px}}
-button:hover:not(:disabled),select:hover{border-color:#e2b869}
-button:disabled{opacity:.45;cursor:default}
-:focus-visible{outline:3px solid #e2b869;outline-offset:2px}
-#new{background:#e2b869;border-color:#e2b869;color:#1c1406;font-weight:600}
-#tip{margin:9px 0 0;font-size:13px;color:#a79d8a}
-#dress{position:fixed;right:18px;bottom:200px;width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 230px);overflow:auto;background:#161a17f0;border:1px solid #e2b869;border-radius:10px;padding:14px 16px 16px}
-#dress[hidden]{display:none}
-#dress h2{margin:0;font:600 19px/1.3 Georgia,serif;color:#e2b869}
-#dress fieldset{border:0;margin:10px 0 0;padding:0;min-width:0}#dress legend{padding:0;margin-bottom:6px;font-weight:600}
-.kits{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
-.kits button{padding:0;min-height:40px;max-width:none;border:2px solid #4a4a3b}.kits button[aria-pressed=true]{border-color:#efe6d6;outline:2px solid #e2b869}
-.own{display:flex;gap:8px;margin-top:8px}.own label{flex:1;max-width:none}.own input{width:100%;height:38px;padding:3px;border:1px solid #4a4a3b;border-radius:7px;background:#1b201c;cursor:pointer}
-#dress .row{margin-top:12px}
-#promo{position:fixed;inset:0;display:grid;place-items:center;background:#0009}
-#promo[hidden]{display:none}
-#promo div{background:#161a17;border:1px solid #e2b869;border-radius:10px;padding:18px;display:flex;flex-wrap:wrap;gap:8px;max-width:340px}
-#promo p{margin:0;flex-basis:100%;font-size:18px}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 <canvas id="view" aria-label="3D chess board"></canvas>
@@ -53,13 +14,15 @@ button:disabled{opacity:.45;cursor:default}
     <label>White<select id="white"></select></label>
     <label>Black<select id="black"></select></label>
     <label>Stockfish<select id="level"><option value="1">Beginner</option><option value="2">Easy</option><option value="3">Club player</option><option value="4">Strong</option><option value="5">Full power</option></select></label>
+    <label class="size">Size of the pieces <output id="sized"></output><input id="size" type="range" min="80" max="200" step="5"></label>
   </div>
-  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="set">Wooden set</button><button id="colours" aria-expanded="false" aria-controls="dress">Colours</button><button id="new">New game</button></div>
+  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="set">Wooden set</button><button id="colours" aria-expanded="false" aria-controls="dress">Colours</button><button id="full">Full screen</button><a class="go" href="four.html">Four players</a><button id="new">New game</button></div>
   <p id="tip">Drag a piece to move it. Drag the table to look around, wheel to zoom. Right-drag an arrow to ask about a move. Click to skip a fight.</p>
 </footer>
 <section id="dress" aria-label="Colours of the clothes" hidden><h2>Colours</h2><div id="sides"></div><div class="row"><button id="plain">As before</button><button id="dressed">Done</button></div></section>
 <div id="promo" hidden><div role="dialog" aria-label="Choose a piece"><p>Your pawn made it! Turn it into a:</p><button data-p="q">Queen</button><button data-p="n">Knight</button><button data-p="r">Rook</button><button data-p="b">Bishop</button></div></div>
 <script src="rules.js"></script>
+<script src="fish.js"></script>
 <script src="scene.js"></script>
 <script src="figures.js"></script>
 <script src="wooden.js"></script>
@@ -72,6 +35,7 @@ let view; try { view = Scene.create($('view')); } catch (e) { $('status').textCo
 
 // ---- the game ----
 view.wooden = localStorage.getItem('bryce-chess-set') === 'wooden';
+sizer(); fuller();
 let ms = [], players = ['you', 'stockfish'], level = 2, st, sans, keys, over, say = '', picked = -1, arrows = [], busy = '', armed = 0, fighting = null, fights = localStorage.getItem('bryce-chess-fights') !== 'off';
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { ms = d.ms; players = d.players; level = d.level; say = d.say || ''; } } catch {}
 const save = () => localStorage.setItem(KEY, JSON.stringify({ ms, players, level, say }));
@@ -103,28 +67,6 @@ function replay() {
     else if (['x', 'y', 'z', 'scale'].some(k => Math.abs(o[k] - goal[k]) > .001)) walk(o, goal); else o.move = null;
   }
 }
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-// Figures walk to their new square, and the knight rides; it jumps when somebody is in the way. Castles, and pieces that leave the board, hop.
-function walk(o, goal) {
-  settle(o); if (calm || document.hidden) { Object.assign(o, goal); o.move = null; return; }
-  const D = Math.hypot(goal.x - o.x, goal.z - o.z), k = o.v & 7, march = !view.wooden && k !== 4 && D > .7 && o.y < .05 && goal.y === 0 && o.scale === 1;
-  o.move = { a: { x: o.x, y: o.y, z: o.z, scale: o.scale }, b: goal, D, march, t: performance.now(), long: march ? Math.min(1900, 420 + D * (k === 2 ? 370 : 480)) : 420, over: march && k === 2 ? inTheWay(o, goal) : 0, hop: Math.min(1.1, .25 + .12 * D) }; tick();
-}
-let ticking = false;
-function tick() {
-  if (ticking) return; ticking = true;
-  const step = () => {
-    let more = false; const now = performance.now();
-    for (const o of view.pieces) if (o.move) {
-      const { a, b, t, hop, long, march, D, over } = o.move, k = Math.min(1, (now - t) / long);
-      if (march) { const s = glide((k - .1) / .82), way = Math.atan2(b.x - a.x, b.z - a.z); o.x = a.x + (b.x - a.x) * s; o.z = a.z + (b.z - a.z) * s; o.face = k < .8 ? swing(o.rot, way, ease(k / .16)) : swing(way, o.rot, ease((k - .8) / .2)); if ((o.v & 7) === 2) ride(o, s, D, over); else stride(o, s * D); fadeStep(o, Math.min(ease(k / .14), ease((1 - k) / .14))); }
-      else { const e = ease(k); for (const q of ['x', 'y', 'z', 'scale']) o[q] = a[q] + (b[q] - a[q]) * e; o.y += Math.sin(Math.PI * k) * hop; }
-      if (k < 1) more = true; else { Object.assign(o, b); o.move = null; settle(o); }
-    }
-    view.draw(); if (more) requestAnimationFrame(step); else ticking = false;
-  };
-  requestAnimationFrame(step);
-}
 const who = () => players[st.turn], mine = () => !over && !fighting && who() === 'you';
 
 function show() {
@@ -137,19 +79,21 @@ function show() {
   $('status').textContent = over === 'checkmate' ? `Checkmate! ${st.turn ? 'White' : 'Black'} wins.` : over ? `A draw: ${over}.` : who() === 'you' ? (players.includes('you') && players[0] !== players[1] ? 'Your move.' : `${side} to move.`) + check : `${WHO[who()]} is thinking…${check}`;
   $('say').textContent = say; const o = E.opening(keys); $('opening').textContent = o ? `${o.name}: ${o.note[0].toLowerCase() + o.note.slice(1)}` : '';
   $('white').value = players[0]; $('black').value = players[1]; $('level').value = level; $('level').disabled = !players.includes('stockfish');
-  $('undo').disabled = !ms.length || !!fighting; for (const id of ['new', 'white', 'black']) $(id).disabled = !!fighting; document.body.classList.toggle('fight', !!fighting); if (fighting) $('status').textContent = 'Attack!'; $('fights').textContent = fights ? 'Fights on' : 'Fights off'; $('fights').setAttribute('aria-pressed', fights); $('fights').disabled = $('colours').disabled = view.wooden; $('set').textContent = view.wooden ? 'Living set' : 'Wooden set'; $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
+  $('undo').disabled = !ms.length || !!fighting; for (const id of ['new', 'white', 'black']) $(id).disabled = !!fighting; document.body.classList.toggle('fight', !!fighting); if (fighting) $('status').textContent = 'Attack!'; $('fights').textContent = fights ? 'Fights on' : 'Fights off'; $('fights').setAttribute('aria-pressed', fights); $('fights').disabled = $('colours').disabled = $('size').disabled = view.wooden; $('set').textContent = view.wooden ? 'Living set' : 'Wooden set'; $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
 }
 const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error(r.status); return r.headers.get('Content-Type').includes('json') ? r.json() : null; };
+let alone = false;                                            // no server.py behind this page: Stockfish runs in the browser
+const stockfish = async (path, body) => { if (!alone) try { const r = await post(path, body); if (r?.move) return r; } catch {} const r = await Fish.ask(path, body); alone = true; return r; };
 function next() {                                             // whoever is not a person gets asked for a move
   picked = -1; save(); show(); if (over || who() === 'you') return;
   const line = ms.join(' '), tag = who() + line; if (busy === tag) return; busy = tag;
   if (who() === 'claude') { post('/event', { last: sans.at(-1) || '-', ply: ms.length, fen: E.fen(st), over: '-' }).catch(() => {}); return; }
   const from = performance.now();
-  post('/play', { moves: line, level: +level }).then(async r => {
+  stockfish('/play', { moves: line, level: +level }).then(async r => {
     const left = 650 - (performance.now() - from); if (left > 0 && !document.hidden) await new Promise(f => setTimeout(f, left));
     if (busy !== tag || ms.join(' ') !== line || who() !== 'stockfish') return;
     const m = find(st, r.move); if (!m) throw Error('no move'); play(m, 'Stockfish: ' + words(st, m) + '.');
-  }).catch(() => { if (busy === tag) { busy = ''; say = 'Stockfish did not answer. Start "Play Chess" again, then reload this page.'; show(); } });
+  }).catch(() => { if (busy === tag) { busy = ''; say = 'Stockfish did not answer. Reload this page to try again.'; show(); } });
 }
 function play(m, text) { say = text || ''; arrows = []; armed = 0; ms.push(E.uci(m)); picked = -1;
   const done = () => { replay(); busy = ''; next(); wake(); }, a = view.pieces.find(p => p.sq === m.from), b = view.pieces.find(p => p.sq === (m.flag === 1 ? m.to + (st.turn ? -8 : 8) : m.to));
@@ -186,7 +130,7 @@ $('turn').onclick = () => spin(Math.round(view.yaw / Math.PI) * Math.PI + Math.P
 const worth = s => s.mate !== undefined ? (s.mate > 0 ? 100000 - s.mate : -100000 - s.mate) : s.cp || 0;
 $('hint').onclick = async () => {
   const line = ms.join(' '); $('hint').disabled = true;
-  try { const r = await post('/judge', { moves: line }); if (ms.join(' ') !== line) return; const m = find(st, r.move); arrows = [{ from: m.from, to: m.to, color: BLUE }]; say = `Try this: ${words(st, m)}.` + (r.score.mate > 0 ? ` It leads to checkmate in ${r.score.mate}.` : ''); } catch { say = 'Stockfish did not answer.'; }
+  try { const r = await stockfish('/judge', { moves: line }); if (ms.join(' ') !== line) return; const m = find(st, r.move); arrows = [{ from: m.from, to: m.to, color: BLUE }]; say = `Try this: ${words(st, m)}.` + (r.score.mate > 0 ? ` It leads to checkmate in ${r.score.mate}.` : ''); } catch { say = 'Stockfish did not answer.'; }
   show();
 };
 async function judge(from, to) {                              // an orange arrow asks what a move is worth
@@ -195,7 +139,7 @@ async function judge(from, to) {                              // an orange arrow
   if (!m) { say = over ? '' : `${st.b[from] ? cap(NAMES[st.b[from] & 7]) : 'Nothing'} can go from ${E.name(from).toUpperCase()} to ${E.name(to).toUpperCase()} right now.`.replace(/^(\w+) can/, (a, b) => b === 'Nothing' ? a : `The ${b.toLowerCase()} can't`); return show(); }
   say = 'Stockfish is looking at your arrow…'; show();
   try {
-    const r = await post('/judge', { moves: line, ask: E.uci(m) }); if (ms.join(' ') !== line) return;
+    const r = await stockfish('/judge', { moves: line, ask: E.uci(m) }); if (ms.join(' ') !== line) return;
     const a = worth(r.asked), b = worth(r.score), loss = b - a, best = find(st, r.move), what = cap(words(st, m)), same = best.from === m.from && best.to === m.to;
     const better = ` Better: ${words(st, best)}.`;
     say = a > 90000 ? `${what}: yes! It leads to checkmate in ${r.asked.mate}.` : a < -90000 && b > -90000 ? `${what}: careful, that walks into checkmate.${better}` : same || loss < 25 ? `${what}: a great move.` : loss < 70 ? `${what}: a good move.` : loss < 160 ? `${what}: playable.${better}` : `${what}: that costs you about ${loss >= 850 ? 'a queen' : loss >= 450 ? 'a rook' : loss >= 270 ? 'a knight or bishop' : 'two pawns'}.${better}`;

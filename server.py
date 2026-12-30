@@ -7,7 +7,9 @@ PORT = int(os.environ.get("CHESS_PORT", 8792))
 URL = f"http://localhost:{PORT}/"
 HOSTS = (f"localhost:{PORT}", f"127.0.0.1:{PORT}")
 FILES = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/rules.js": ("rules.js", "text/javascript"),
-         **{f"/{n}.js": (n + ".js", "text/javascript") for n in ("scene", "figures", "wooden", "fights")}}
+         "/four.html": ("four.html", "text/html"), "/style.css": ("style.css", "text/css"),
+         **{f"/{n}.js": (n + ".js", "text/javascript") for n in ("scene", "figures", "wooden", "fights", "four", "fish")},
+         **{f"/engine/stockfish-19-lite-single.{x}": (f"engine/stockfish-19-lite-single.{x}", k) for x, k in (("js", "text/javascript"), ("wasm", "application/wasm"))}}
 MOVE = r"[a-h][1-8][a-h][1-8][qrbn]?"
 # level: Stockfish options and how long it may look
 LEVELS = {

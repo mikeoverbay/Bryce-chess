@@ -125,7 +125,7 @@ out vec2 uv; void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_
   const SURFACE = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 W, N, L, T;
-uniform int kind; uniform vec3 eye, tint; uniform float seed, glow, ready, burn, fade, clock; uniform vec4 scorch[4]; uniform vec3 cloth, trim; uniform sampler2D labels, dots; uniform sampler2DArray skin; uniform float mark[64];
+uniform int kind; uniform vec3 eye, tint; uniform float seed, glow, ready, burn, fade, clock; uniform vec4 scorch[4]; uniform vec3 cloth, trim; uniform sampler2D labels, dots; uniform sampler2DArray skin; uniform float mark[BOARD_N * BOARD_N];
 // smooth noise from one look into a small picture of random dots
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 q = textureLod(dots, (i.xy + vec2(37., 17.) * i.z + f.xy + .5) / 256., 0.).rg; return mix(q.r, q.g, f.z); }
 float fbm(vec3 p){ return vn(p) * .55 + vn(p * 2.1) * .3 + vn(p * 4.3) * .15; }
@@ -141,9 +141,9 @@ Surf surface(){
   if (fade > 0. && fract(PIXEL * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) < fade) discard;
   if (kind == 0) { vec3 q = L + seed * 3.7; s.base = wood(q.yxz * vec3(1., 1.3, 1.3), tint, tint * vec3(.72,.62,.5)); s.rough = .27 + .12 * fbm(L * 9. + seed); s.occ = .55 + .45 * smoothstep(0., .5, L.y); }      // turned wood
   else if (kind == 1) {
-    vec2 b = W.xz + 4.; vec2 c = floor(b); s.shine = 1.; s.rough = .2;
-    if (b.x > 0. && b.y > 0. && b.x < 8. && b.y < 8.) {
-      bool dark = mod(c.x + c.y, 2.) > .5; float id = c.x + c.y * 8.; vec3 q = vec3(W.x, id * 1.7, W.z + id * 2.3); if (mod(c.x * 3. + c.y * 5., 4.) < 2.) q.xz = vec2(W.x + id, W.z);
+    const float N8 = float(BOARD_N), H = N8 / 2., C = BOARD_CUT; vec2 b = W.xz + H; vec2 c = floor(b), away = abs(W.xz); s.shine = 1.; s.rough = .2;
+    if (away.x < H && away.y < H && min(away.x, away.y) < H - C) {
+      bool dark = mod(c.x + c.y, 2.) > .5; float id = c.x + c.y * N8; vec3 q = vec3(W.x, id * 1.7, W.z + id * 2.3); if (mod(c.x * 3. + c.y * 5., 4.) < 2.) q.xz = vec2(W.x + id, W.z);
       s.base = dark ? wood(q, vec3(.21,.095,.045), vec3(.11,.045,.022)) : wood(q, vec3(.56,.35,.17), vec3(.42,.24,.105));
       float m = mark[int(id)]; vec2 f = fract(b) - .5; float r = length(f), e = max(abs(f.x), abs(f.y));
       if (m == 1.) s.base = mix(s.base, vec3(.42,.33,.05), .55);
@@ -158,13 +158,13 @@ Surf surface(){
         s.base = mix(s.base, vec3(.007,.0055,.005) * (.6 + g), m2 * .97); s.rough = mix(s.rough, .92, m2); if (m2 > .45) s.shine = 0.;
         float crack = smoothstep(.055, .0, abs(fbm(vec3(W.xz * 9., clock * .12)) - .47)), pulse = fbm(vec3(W.xz * 4. - clock * .5, clock * 1.3)); s.fire = max(s.fire, m2 * scorch[i].w * (crack * smoothstep(.3, .6, pulse) + .8 * smoothstep(.09, 0., abs(m2 - .5)) * smoothstep(.45, .7, pulse)));
       }
-    } else { s.base = wood(W * vec3(.8,1.,.8), vec3(.17,.07,.033), vec3(.075,.03,.016)); vec2 d = abs(W.xz); float in1 = max(d.x, d.y), g = smoothstep(.022, .012, abs(in1 - 4.07)); s.base = mix(s.base, vec3(.78,.5,.2), g);
-      vec4 t = texture(labels, (W.xz + 4.7) / 9.4); s.base = mix(s.base, vec3(.95,.68,.32), t.a); s.metal = max(g, t.a) * .8; }
+    } else { s.base = wood(W * vec3(.8,1.,.8), vec3(.17,.07,.033), vec3(.075,.03,.016)); float in1 = min(max(away.x - H, away.y - H + C), max(away.x - H + C, away.y - H)), g = smoothstep(.022, .012, abs(in1 - .07)); s.base = mix(s.base, vec3(.78,.5,.2), g);
+      vec4 t = texture(labels, (W.xz + H + .7) / (2. * H + 1.4)); s.base = mix(s.base, vec3(.95,.68,.32), t.a); s.metal = max(g, t.a) * .8; }
   } else if (kind == 2) {
     if (seed > 0.) { s.base = wood(W * vec3(.8,2.,.8), vec3(.17,.07,.033), vec3(.075,.03,.016)); s.rough = .3; }      // sides of the board
     else { float f = fbm(vec3(W.xz * 38., 1.)); s.base = vec3(.006,.030,.021) * (.7 + .6 * f); s.rough = .95; }        // felt on the table
   } else if (kind == 5) {                                                                                           // the living pieces; tint.r is 0 for White and 1 for Black
-    int k = int(T.z + .5); vec2 uv = T.xy; float D = tint.r, worn = fbm(L * 26. + seed), big = fbm(L * 7. + seed * 2.), fine = smoothstep(.0085, .002, length(fwidth(L))); vec3 steel = mix(vec3(.64,.645,.67), vec3(.2,.19,.21), D); s.occ = .92;
+    int k = int(T.z + .5); vec2 uv = T.xy; float D = min(tint.r, 1.), worn = fbm(L * 26. + seed), big = fbm(L * 7. + seed * 2.), fine = smoothstep(.0085, .002, length(fwidth(L))); vec3 steel = mix(vec3(.64,.645,.67), vec3(.2,.19,.21), D); s.occ = .92;
     if (k == 20) { s.base = mix(vec3(.56,.31,.2), vec3(.4,.27,.19), D) * (.82 + .3 * worn); s.rough = .52; }
     else if (k == 21 || k == 35) { s.base = cloth * (.72 + .45 * big); s.n = bumps(s.n, (sin(uv.x * 1100.) * sin(uv.y * 1100.) * .00025 + fbm(L * 60.) * .0012) * fine, 1.); s.rough = .86; }
     else if (k == 22) { s.base = trim * (.7 + .5 * big); s.n = bumps(s.n, fbm(L * 60.) * .0012 * fine, 1.); s.rough = .7; }
@@ -181,6 +181,7 @@ Surf surface(){
     else if (k == 34) { s.base = vec3(.5,.008,.03); s.rough = .1; }
     else if (k == 36) { s.base = vec3(.9,.3,.05); s.rough = .1; s.fire = .55 + .45 * fbm(L * 60. + clock); }
     else { float g = fbm(vec3(uv.x * 60., uv.y * 5., seed)); s.base = mix(vec3(.25,.135,.06), vec3(.1,.048,.02), g); s.rough = .55; }
+    if (tint.r > 1.5) { s.base = vec3(.27,.26,.25) * (.45 + .5 * big + .3 * worn) * (.6 + 1.2 * dot(s.base, vec3(.3,.5,.2))); s.metal = 0.; s.rough = .92; s.fire = 0.; s.n = bumps(s.n, worn * .003 * fine, 1.); }      // turned to stone
   } else {
     int k = int(T.z + .5); vec2 uv = T.xy; float worn = fbm(L * 23. + seed), big = fbm(L * 6. + seed * 2.);
     if (k == 10 || k == 12) {                                                                                      // rock wall, and studded planks
@@ -232,7 +233,7 @@ void main(){
   c += dif * sky * occ + see * Fr * mix(1., occ, .8);
   if (flame.w > 0.) { vec3 l = flame.xyz - w; float d2 = dot(l, l); c += (dif + F0 * .3) * vec3(1.,.4,.1) * flame.w * (.25 + .75 * max(dot(n, l / sqrt(d2)), 0.)) / (.12 + d2) * occ; }      // fire lights up what is near
   if (m.a > .51) c += vec3(2.6,.4,.035) * pow((m.a - .5) * 2., 1.6); else c += m.a * vec3(.05,.35,.12) * 2.4;
-  float e = length(w.xz); if (w.y < -.3) c *= mix(1., .14, smoothstep(5., 15., e));
+  float e = length(w.xz); if (w.y < -.3) c *= mix(1., .14, smoothstep(5. * BOARD_BIG, 15. * BOARD_BIG, e));
   c = c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14);
   o = vec4(pow(clamp(c, 0., 1.), vec3(1. / 2.2)), 1.);
 }`;
@@ -246,10 +247,12 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
   vec2 v = vec2((c + d) - (a + b), (a + c) - (b + d)); v = clamp(v / (min(abs(v.x), abs(v.y)) + max((a + b + c + d) * .03, .008)), -8., 8.) * dot1;
   vec3 A = .5 * (texture(pic, uv - v / 6.).rgb + texture(pic, uv + v / 6.).rgb), B = A * .5 + .25 * (texture(pic, uv - v * .5).rgb + texture(pic, uv + v * .5).rgb); float q = g(B); o = vec4(q < lo || q > hi ? A : B, 1.); }`;
 
-  function create(canvas) {
+  // size: squares along a side. cut: how many are missing at each corner, both ways
+  function create(canvas, { size: SIDE = 8, cut: CUT = 0 } = {}) {
+    const HALFB = SIDE / 2, BIG = (HALFB + .7) / 4.7, DEFS = `\n#define BOARD_N ${SIDE}\n#define BOARD_CUT ${CUT.toFixed(1)}\n#define BOARD_BIG ${BIG.toFixed(4)}\n`;
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw Error('This browser cannot show 3D pictures.');
-    const prog = (v, f) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.bindAttribLocation(p, 0, 'p'); gl.bindAttribLocation(p, 1, 'n'); gl.bindAttribLocation(p, 2, 't'); gl.bindAttribLocation(p, 3, 'b'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p)); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
+    const prog = (v, f) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s.replace('\n', DEFS)); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.bindAttribLocation(p, 0, 'p'); gl.bindAttribLocation(p, 1, 'n'); gl.bindAttribLocation(p, 2, 't'); gl.bindAttribLocation(p, 3, 'b'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p)); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name.replace('[0]', ''); u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
     if (!gl.getExtension('EXT_color_buffer_float')) gl.getExtension('EXT_color_buffer_half_float');
     const geo = prog(VS, GEOMETRY), deep = prog(VS, `#version 300 es\nprecision mediump float; in vec3 W, N, L, T; void main(){}`), glass = prog(VS, MIRROR), lit = prog(FULL, LIGHTING), flat3 = prog(VS, FLAT), smooth = prog(FULL, SMOOTH), empty = gl.createVertexArray();
     const upload = (m, old) => { const g = old || { vao: gl.createVertexArray(), a: gl.createBuffer(), b: gl.createBuffer(), c: gl.createBuffer(), d: gl.createBuffer() }; gl.bindVertexArray(g.vao); [[g.a, m.p], [g.b, m.n], [g.c, m.t], [g.d, m.b]].forEach(([b, d], i) => { if (!d) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), old ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); }); g.n = m.p.length / 3; return g; };
@@ -260,20 +263,21 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
     // the photographed rock and planks: colour, normal and roughness, two layers each
     const skin = gl.createTexture(); let ready = 0; gl.bindTexture(gl.TEXTURE_2D_ARRAY, skin); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 12, gl.RGBA8, 2048, 2048, 6); gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); { const x = gl.getExtension('EXT_texture_filter_anisotropic'); if (x) gl.texParameterf(gl.TEXTURE_2D_ARRAY, x.TEXTURE_MAX_ANISOTROPY_EXT, 8); }
     Promise.all(['diff', 'nor_gl', 'arm'].flatMap((m, i) => ['castle_wall_slates', 'medieval_wood'].map(async (n, j) => { const b = await (await fetch(`textures/${n}_${m}_2k.jpg`)).blob(), p = await createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none' }); gl.bindTexture(gl.TEXTURE_2D_ARRAY, skin); gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i * 2 + j, 2048, 2048, 1, gl.RGBA, gl.UNSIGNED_BYTE, p); p.close(); }))).then(() => { gl.bindTexture(gl.TEXTURE_2D_ARRAY, skin); gl.generateMipmap(gl.TEXTURE_2D_ARRAY); ready = 1; ask(); }).catch(() => {});
-    const E = 4.7, D = .42, flat = (y, s) => { const m = shape(), U = [0, 1, 0]; tri(m, [-s, y, -s], [-s, y, s], [s, y, s], U, U, U); tri(m, [-s, y, -s], [s, y, s], [s, y, -s], U, U, U); return m; };
-    const top = upload(flat(0, E)), felt = upload(flat(-D, 40)), sides = shape();
-    for (const [x, z] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) { const N = [x, 0, z], P = (t, y) => x ? [x * E, y, t] : [t, y, z * E]; tri(sides, P(-E, 0), P(-E, -D), P(E, -D), N, N, N); tri(sides, P(-E, 0), P(E, -D), P(E, 0), N, N, N); }
+    const E = HALFB + .7, E2 = E - CUT, D = .42, flat = (y, ...R) => { const m = shape(), U = [0, 1, 0]; for (const [x, z, X, Z] of R) { tri(m, [x, y, z], [x, y, Z], [X, y, Z], U, U, U); tri(m, [x, y, z], [X, y, Z], [X, y, z], U, U, U); } return m; };
+    const top = upload(CUT ? flat(0, [-E2, -E, E2, E], [-E, -E2, -E2, E2], [E2, -E2, E, E2]) : flat(0, [-E, -E, E, E])), felt = upload(flat(-D, [-60, -60, 60, 60])), sides = shape();
+    { const C = CUT ? [[-E2, E], [E2, E], [E2, E2], [E, E2], [E, -E2], [E2, -E2], [E2, -E], [-E2, -E], [-E2, -E2], [-E, -E2], [-E, E2], [-E2, E2]] : [[-E, E], [E, E], [E, -E], [-E, -E]];
+      C.forEach(([x, z], i) => { const [X, Z] = C[(i + 1) % C.length], N = norm([z - Z, 0, X - x]); tri(sides, [x, 0, z], [x, -D, z], [X, -D, Z], N, N, N); tri(sides, [x, 0, z], [X, -D, Z], [X, 0, Z], N, N, N); }); }
     const side = upload(sides); let arrowMesh = upload(shape());
     // letters and numbers on the frame
-    const tex = gl.createTexture(); { const c = document.createElement('canvas'), S = c.width = c.height = 1024, x = c.getContext('2d'), k = S / 9.4; x.font = `600 ${.3 * k}px Georgia, serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; const put = (s, a, b, turn) => { x.save(); x.translate((a + E) * k, (b + E) * k); if (turn) x.rotate(Math.PI); x.fillText(s, 0, 0); x.restore(); }; for (let i = 0; i < 8; i++) { put('ABCDEFGH'[i], i - 3.5, 4.38); put('ABCDEFGH'[i], i - 3.5, -4.38, 1); put(8 - i, -4.38, i - 3.5); put(8 - i, 4.38, i - 3.5, 1); }
+    const tex = gl.createTexture(); { const c = document.createElement('canvas'), S = c.width = c.height = 1024, x = c.getContext('2d'), k = S / 9.4; x.font = `600 ${.3 * k}px Georgia, serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; const put = (s, a, b, turn) => { x.save(); x.translate((a + E) * k, (b + E) * k); if (turn) x.rotate(Math.PI); x.fillText(s, 0, 0); x.restore(); }; if (SIDE === 8) for (let i = 0; i < 8; i++) { put('ABCDEFGH'[i], i - 3.5, 4.38); put('ABCDEFGH'[i], i - 3.5, -4.38, 1); put(8 - i, -4.38, i - 3.5); put(8 - i, 4.38, i - 3.5, 1); }
       gl.bindTexture(gl.TEXTURE_2D, tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); }
     const dots = gl.createTexture(); { const R = new Uint8Array(65536), D2 = new Uint8Array(131072); for (let i = 0; i < 65536; i++) R[i] = Math.random() * 256; for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) { D2[(y * 256 + x) * 2] = R[y * 256 + x]; D2[(y * 256 + x) * 2 + 1] = R[((y + 17) & 255) * 256 + ((x + 37) & 255)]; }
       gl.bindTexture(gl.TEXTURE_2D, dots); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 256, 256, 0, gl.RG, gl.UNSIGNED_BYTE, D2); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); }
     // four lamps: a warm one, the window, one behind for bright edges, one in front. Each has its own shadow map.
-    const LAMPS = [{ p: [-5.2, 12.5, 2.6], c: [1.3, 1.1, .82] }, { p: [9, 10, -3.5], c: [.26, .33, .46] }, { p: [-6, 7.5, -10], c: [.5, .4, .28] }, { p: [4.5, 9.5, 11], c: [.27, .24, .2] }];
+    const LAMPS = [{ p: [-5.2, 12.5, 2.6], c: [1.3, 1.1, .82] }, { p: [9, 10, -3.5], c: [.26, .33, .46] }, { p: [-6, 7.5, -10], c: [.5, .4, .28] }, { p: [4.5, 9.5, 11], c: [.27, .24, .2] }]; for (const l of LAMPS) l.p = l.p.map(v => v * BIG);
     const SM = 2048, sh = gl.createTexture(), fb = LAMPS.map(() => gl.createFramebuffer()); gl.bindTexture(gl.TEXTURE_2D_ARRAY, sh); gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, SM, SM, 4);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) gl.texParameteri(gl.TEXTURE_2D_ARRAY, k, v);
-    LAMPS.forEach((l, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb[i]); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, sh, 0, i); gl.drawBuffers([gl.NONE]); const d = Math.hypot(...l.p); l.d = norm(l.p.map(x => -x)); l.fov = 2 * Math.atan(9.2 / d); l.VP = mul(persp(l.fov, 1, d - 7.5, d + 16), look(l.p, [0, 0, 0])); });
+    LAMPS.forEach((l, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb[i]); gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, sh, 0, i); gl.drawBuffers([gl.NONE]); const d = Math.hypot(...l.p); l.d = norm(l.p.map(x => -x)); l.fov = 2 * Math.atan(9.2 * BIG / d); l.VP = mul(persp(l.fov, 1, d - 7.5 * BIG, d + 16 * BIG), look(l.p, [0, 0, 0])); });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     // the pictures drawn on the way to the screen
     const target = (list, depth) => { const f = gl.createFramebuffer(), o = { f, w: 0, h: 0, tex: [], list, depth }; return o; };
@@ -281,20 +285,22 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
     function fitTarget(o, w, h, depth) { if (o.w === w && o.h === h) return; for (const x of o.tex) gl.deleteTexture(x); if (o.z && o.own) gl.deleteTexture(o.z); o.w = w; o.h = h; o.tex = o.list.map(f => setTex(o, f, w, h)); o.own = !depth; o.z = depth || setTex(o, gl.DEPTH_COMPONENT24, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); o.tex.forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0)); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, o.z, 0); gl.drawBuffers(o.tex.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('This graphics card cannot draw the set.'); }
     const G = target([gl.RGBA8, gl.RGB10_A2, gl.RGBA8]), MIR = target([gl.RGBA8]), LIT = { ...target([gl.RGBA8]) }, OVER = { f: gl.createFramebuffer() };
 
-    // dress: the colours of the clothes and of the trim, for White and for Black
+    // dress: for each team the colours of the clothes and of the trim, then if wanted: 0 bright steel, 1 dark, 2 all stone; the castle's tint; the wood of the wooden set
     // cine: { k, eye, at } takes the camera from the player's view (k = 0) to a view of its own (k = 1)
     // wooden: true shows the classic turned pieces instead of the living ones
-    const S = { wooden: false, top: 0, bottom: 0, pieces: [], dress: [[[.6, .54, .41], [.025, .085, .36]], [[.2, .012, .016], [.022, .019, .026]]], fallen: [], scorch: [], flame: null, bolts: [], bits: [], puffs: [], cine: null, marks: new Float32Array(64), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
+    // figure: how big the living pieces are beside the rooks. Past ROOMY the board grows instead: seen from the squares, everything on it gets smaller.
+    const ROOMY = 1.3, sizeOf = k => S.wooden ? 1 : (k === 4 ? 1 : S.figure) / Math.max(1, S.figure / ROOMY);
+    const S = { sizeOf, figure: 1.25, wooden: false, top: 0, bottom: 0, pieces: [], dress: [[[.6, .54, .41], [.025, .085, .36]], [[.2, .012, .016], [.022, .019, .026]]], fallen: [], scorch: [], flame: null, bolts: [], bits: [], puffs: [], cine: null, marks: new Float32Array(SIDE * SIDE), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
     let eye = [0, 1, 1], look_ = [0, .1, 0], VP = null, SHIFT = 0, CW = 1, CH = 1, queued = false, before = 0, slow = 14, sharp = 1, rest = 0, seen = '';
     const FOV = .56;
     function camera() {
-      const asp = CW / CH, free = Math.max(.3, 1 - (S.top + S.bottom) / CH), dist = S.zoom * 5.55 / (Math.tan(FOV / 2) * Math.min(asp, 1.22 * free)), t = [0, .1, 0];
+      const asp = CW / CH, free = Math.max(.3, 1 - (S.top + S.bottom) / CH), dist = S.zoom * 5.55 * BIG / (Math.tan(FOV / 2) * Math.min(asp, 1.22 * free)), t = [0, .1, 0];
       eye = [t[0] + dist * Math.cos(S.pitch) * Math.sin(S.yaw), t[1] + dist * Math.sin(S.pitch), t[2] + dist * Math.cos(S.pitch) * Math.cos(S.yaw)]; look_ = t;
       if (S.cine) { const { k } = S.cine, wide = Math.max(1, .95 / Math.min(asp, 1)), e = S.cine.at.map((a, i) => a + (S.cine.eye[i] - a) * wide); eye = eye.map((a, i) => a + (e[i] - a) * k); look_ = t.map((a, i) => a + (S.cine.at[i] - a) * k); }
-      SHIFT = (S.bottom - S.top) / CH; const P = persp(FOV, asp, .25, 70); P[9] = -SHIFT; VP = mul(P, look(eye, look_));
+      SHIFT = (S.bottom - S.top) / CH; const P = persp(FOV, asp, .25, 70 * BIG); P[9] = -SHIFT; VP = mul(P, look(eye, look_));
     }
     // where a piece stands: tip lets it fall over the edge of its foot, towards dir
-    function body(o) { const s = o.scale || 1; let m = mul(move(o.x, o.y, o.z), mul(rotY(o.face ?? (o.rot || 0)), size(s, s, s))); if (o.tip) { const [dx, dz] = o.tip.dir, r = WIDE[o.v & 7] * .9, px = o.x + dx * r, pz = o.z + dz * r; m = chain(move(px, o.y, pz), turnAbout([dz, 0, -dx], o.tip.a), move(-px, -o.y, -pz), m); } return m; }
+    function body(o) { const s = (o.scale || 1) * sizeOf(o.v & 7); let m = mul(move(o.x, o.y, o.z), mul(rotY(o.face ?? (o.rot || 0)), size(s, s, s))); if (o.tip) { const [dx, dz] = o.tip.dir, r = WIDE[o.v & 7] * .9 * s, px = o.x + dx * r, pz = o.z + dz * r; m = chain(move(px, o.y, pz), turnAbout([dz, 0, -dx], o.tip.a), move(-px, -o.y, -pz), m); } return m; }
     // the moving parts of the ballista. aimed: { yaw, up, pull (1 cocked, 0 let go), bolt }
     const REST = { yaw: 0, up: 0, pull: 1, bolt: 1 };
     function engine(o, M) {
@@ -315,10 +321,10 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       const L = [];
       for (const o of [...S.pieces, ...S.fallen]) {
         if (o.burn >= 1 || o.fade >= 1) continue;
-        const M = body(o), k = o.v & 7, black = o.v > 8, glow = o.glow || 0, more = { burn: o.burn || 0, fade: o.fade || 0, key: (o.poseKey || '') + (o.fade > .5) };
-        if (S.wooden) L.push([WOOD[k], M, 0, black ? BROWN : LIGHT, (o.id % 32) + 1, glow, WOOD2[k], more]);
-        else if (k === 4) { const t = black ? SOOT : PALE; L.push([MESH[4], M, 4, t, o.id, glow, null, more]); for (const [g, m] of engine(o, M)) L.push([g, m, 4, t, o.id, glow, null, more]); }
-        else L.push([MESH[k], M, 5, [black ? 1 : 0, 0, 0], (o.id % 32) + 1, glow, ROUGH[k], { ...more, pose: o.pose || STAND[k] }]);
+        const M = body(o), k = o.v & 7, team = o.v >> 3, d = S.dress[team], black = team > 0, glow = o.glow || 0, more = { team, burn: o.burn || 0, fade: o.fade || 0, key: (o.poseKey || '') + (o.fade > .5) };
+        if (S.wooden) L.push([WOOD[k], M, 0, d[4] || (black ? BROWN : LIGHT), (o.id % 32) + 1, glow, WOOD2[k], more]);
+        else if (k === 4) { const t = d[3] || (black ? SOOT : PALE); L.push([MESH[4], M, 4, t, o.id, glow, null, more]); for (const [g, m] of engine(o, M)) L.push([g, m, 4, t, o.id, glow, null, more]); }
+        else L.push([MESH[k], M, 5, [d[2] ?? (black ? 1 : 0), 0, 0], (o.id % 32) + 1, glow, ROUGH[k], { ...more, pose: o.pose || STAND[k] }]);
         if (o.pin) L.push([DART, mul(bone(o, 'chest'), o.pin), 4, PALE, 1, 0, null, more]);
       }
       for (const b of S.bolts) L.push([DART, chain(move(...b.p), aim(b.d)), 4, PALE, 1, 0]);
@@ -341,10 +347,10 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       if (key !== seen) { seen = key; gl.useProgram(deep.p); gl.viewport(0, 0, SM, SM); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.2, 2); LAMPS.forEach((l, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb[i]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(deep.u.VP, false, l.VP); for (const [g, M, , , , , low, q] of L) { if (q && q.fade > .5) continue; gl.uniformMatrix4fv(deep.u.M, false, M); gl.uniform1f(deep.u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(deep.u.bones, false, q.pose); draw(low || g); } gl.uniform1f(deep.u.skinned, 0); gl.uniformMatrix4fv(deep.u.M, false, I); draw(top); draw(side); }); gl.disable(gl.POLYGON_OFFSET_FILL); }
       bind(0, gl.TEXTURE_2D, tex); bind(1, gl.TEXTURE_2D, dots); bind(2, gl.TEXTURE_2D_ARRAY, skin);
       const begin = p => { const u = p.u; gl.useProgram(p.p); gl.uniformMatrix4fv(u.VP, false, VP); gl.uniform3fv(u.eye, eye); gl.uniform1i(u.labels, 0); gl.uniform1i(u.dots, 1); gl.uniform1i(u.skin, 2); gl.uniform1f(u.ready, ready); if (u.mark) gl.uniform1fv(u.mark, S.marks); gl.uniform1f(u.clock, now / 1000 % 1000); gl.uniform4fv(u.scorch, [0, 1, 2, 3].flatMap(i => { const q = S.scorch[i]; return q ? [q.x, q.z, q.a, q.heat] : [0, 0, 0, 0]; })); return u; };
-      const put = (u, [g, M, kind, tint, seed, glow, low, q], flip) => { if (kind === 5) { const d = S.dress[tint[0]]; gl.uniform3fv(u.cloth, d[0]); gl.uniform3fv(u.trim, d[1]); } gl.uniform1f(u.burn, q ? q.burn : 0); gl.uniform1f(u.fade, q ? q.fade : 0); gl.uniform1f(u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(u.bones, false, q.pose); gl.uniform1i(u.kind, kind); gl.uniform3fv(u.tint, tint); gl.uniform1f(u.seed, seed); gl.uniform1f(u.glow, glow); gl.uniformMatrix4fv(u.M, false, flip ? mul(FLIP, M) : M); draw(flip && low ? low : g); };
+      const put = (u, [g, M, kind, tint, seed, glow, low, q], flip) => { if (kind === 5) { const d = S.dress[q.team]; gl.uniform3fv(u.cloth, d[0]); gl.uniform3fv(u.trim, d[1]); } gl.uniform1f(u.burn, q ? q.burn : 0); gl.uniform1f(u.fade, q ? q.fade : 0); gl.uniform1f(u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(u.bones, false, q.pose); gl.uniform1i(u.kind, kind); gl.uniform3fv(u.tint, tint); gl.uniform1f(u.seed, seed); gl.uniform1f(u.glow, glow); gl.uniformMatrix4fv(u.M, false, flip ? mul(FLIP, M) : M); draw(flip && low ? low : g); };
       // 2. the pieces upside down, seen in the polish
       gl.bindFramebuffer(gl.FRAMEBUFFER, MIR.f); gl.viewport(0, 0, MIR.w, MIR.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      { const u = begin(glass); gl.uniform3fv(u.lamp, LAMPS[0].p); gl.uniform3fv(u.lampColor, LAMPS[0].c); for (const q of L) if (Math.abs(q[1][12]) < E && Math.abs(q[1][14]) < E) put(u, q, true); }
+      { const u = begin(glass); gl.uniform3fv(u.lamp, LAMPS[0].p); gl.uniform3fv(u.lampColor, LAMPS[0].c); for (const q of L) if (Math.abs(q[1][12]) < E && Math.abs(q[1][14]) < E && q[1][13] > -.1) put(u, q, true); }
       // 3. what every dot of the picture is made of
       gl.bindFramebuffer(gl.FRAMEBUFFER, G.f); gl.viewport(0, 0, w, h); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       { const u = begin(geo); for (const q of L) put(u, q); put(u, [top, I, 1, LIGHT, 1, 0]); put(u, [side, I, 2, LIGHT, 1, 0]); put(u, [felt, I, 2, LIGHT, 0, 0]); }
@@ -366,15 +372,15 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       const m = shape(), a = spot(from), b = spot(to), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], P = (t, w) => [a[0] + d[0] * t - d[1] * w, .03, a[1] + d[1] * t + d[0] * w], U = [0, 1, 0], e = l - .12, k = e - .42;
       tri(m, P(.3, -.09), P(k, -.09), P(k, .09), U, U, U); tri(m, P(.3, -.09), P(k, .09), P(.3, .09), U, U, U); tri(m, P(k, -.27), P(e, 0), P(k, .27), U, U, U); return m;
     }
-    const spot = s => [(s & 7) - 3.5, (s >> 3) - 3.5];
+    const spot = s => [s % SIDE - HALFB + .5, Math.floor(s / SIDE) - HALFB + .5];
     // the line of sight through a point of the picture
     function ray(px, py) { const f = norm(sub(look_, eye)), r = norm(cross(f, [0, 1, 0])), u = cross(r, f), t = Math.tan(FOV / 2), x = (px / CW * 2 - 1) * t * CW / CH, y = (1 - py / CH * 2 - SHIFT) * t; return norm([0, 1, 2].map(i => f[i] + r[i] * x + u[i] * y)); }
     function ground(px, py, y = 0) { const d = ray(px, py); if (d[1] > -.01) return null; const t = (y - eye[1]) / d[1]; return [eye[0] + d[0] * t, eye[2] + d[2] * t]; }
-    const square = p => p && Math.abs(p[0]) < 4 && Math.abs(p[1]) < 4 ? Math.floor(p[0] + 4) + Math.floor(p[1] + 4) * 8 : -1;
+    const square = p => p && Math.max(Math.abs(p[0]), Math.abs(p[1])) < HALFB && Math.min(Math.abs(p[0]), Math.abs(p[1])) < HALFB - CUT ? Math.floor(p[0] + HALFB) + Math.floor(p[1] + HALFB) * SIDE : -1;
     // the nearest piece under a point: each piece counts as an upright cylinder, a little slimmer at the top
     function pick(px, py) {
       const d = ray(px, py); let best = null, far = 1e9;
-      for (const o of S.pieces) { const k = o.v & 7, H = (S.wooden ? Wooden.TALL : TALL)[k] * (o.scale || 1); for (let i = 0; i <= 12; i += .5) { const y = o.y + H * i / 12, t = (y - eye[1]) / d[1], R = (S.wooden ? Wooden.reach(k, i) : k === 4 ? .34 : WIDE[k] * (i > 9 ? .7 : 1)) * (o.scale || 1) ; if (t > 0 && t < far && Math.hypot(eye[0] + d[0] * t - o.x, eye[2] + d[2] * t - o.z) < R) { far = t; best = o; } } }
+      for (const o of S.pieces) { const k = o.v & 7, big = (o.scale || 1) * sizeOf(k), H = (S.wooden ? Wooden.TALL : TALL)[k] * big; for (let i = 0; i <= 12; i += .5) { const y = o.y + H * i / 12, t = (y - eye[1]) / d[1], R = (S.wooden ? Wooden.reach(k, i) : k === 4 ? .34 : WIDE[k] * (i > 9 ? .7 : 1)) * big; if (t > 0 && t < far && Math.hypot(eye[0] + d[0] * t - o.x, eye[2] + d[2] * t - o.z) < R) { far = t; best = o; } } }
       return best;
     }
     const ask = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
