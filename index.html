@@ -51,6 +51,8 @@ button:disabled{opacity:.45;cursor:default}
 <div id="promo" hidden><div role="dialog" aria-label="Choose a piece"><p>Your pawn made it! Turn it into a:</p><button data-p="q">Queen</button><button data-p="n">Knight</button><button data-p="r">Rook</button><button data-p="b">Bishop</button></div></div>
 <script src="rules.js"></script>
 <script src="scene.js"></script>
+<script src="figures.js"></script>
+<script src="fights.js"></script>
 <script>
 const E = Engine, $ = id => document.getElementById(id), KEY = 'bryce-chess' + location.search;   // a ?name in the address keeps a second game apart
 const NAMES = ['', 'pawn', 'knight', 'bishop', 'rook', 'queen', 'king'], WHO = { you: 'You', claude: 'Claude', stockfish: 'Stockfish' };
@@ -81,21 +83,32 @@ function replay() {
   }
   ms = ms.slice(0, good); over = E.result(st, keys);
   for (const p of all) {                                      // where each piece should stand now
-    const side = p.v >> 3, [x, z] = view.spot(p.sq), rot = (side ? 0 : Math.PI) + ((p.v & 7) === 2 ? .95 : 0);
+    const side = p.v >> 3, [x, z] = view.spot(p.sq), rot = side ? 0 : Math.PI;
     const goal = p.out < 0 ? { x, z, y: 0, scale: 1 } : { x: (p.out - 7) * .62, z: side ? 5.45 : -5.45, y: -.42, scale: .8 };
     let o = view.pieces.find(q => q.id === p.id); if (!o) view.pieces.push(o = { id: p.id, ...goal, goal });
     o.v = p.v; o.rot = rot; o.sq = p.out < 0 ? p.sq : -1;
-    if (['x', 'y', 'z', 'scale'].some(k => Math.abs(o[k] - goal[k]) > .001)) walk(o, goal); else o.move = null;
+    if (o.gone) { o.gone = false; Object.assign(o, goal); o.move = null; }                                         // its body already lies on the board
+    else if (['x', 'y', 'z', 'scale'].some(k => Math.abs(o[k] - goal[k]) > .001)) walk(o, goal); else o.move = null;
   }
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-function walk(o, goal) { if (calm || document.hidden) { Object.assign(o, goal); o.move = null; } else { o.move = { a: { x: o.x, y: o.y, z: o.z, scale: o.scale }, b: goal, t: performance.now(), hop: Math.min(1.1, .25 + .12 * Math.hypot(goal.x - o.x, goal.z - o.z)) }; tick(); } }
+// Figures walk to their new square, and the knight rides; it jumps when somebody is in the way. Castles, and pieces that leave the board, hop.
+function walk(o, goal) {
+  settle(o); if (calm || document.hidden) { Object.assign(o, goal); o.move = null; return; }
+  const D = Math.hypot(goal.x - o.x, goal.z - o.z), k = o.v & 7, march = k !== 4 && D > .7 && o.y < .05 && goal.y === 0 && o.scale === 1;
+  o.move = { a: { x: o.x, y: o.y, z: o.z, scale: o.scale }, b: goal, D, march, t: performance.now(), long: march ? Math.min(1900, 420 + D * (k === 2 ? 370 : 480)) : 420, over: march && k === 2 ? inTheWay(o, goal) : 0, hop: Math.min(1.1, .25 + .12 * D) }; tick();
+}
 let ticking = false;
 function tick() {
   if (ticking) return; ticking = true;
   const step = () => {
     let more = false; const now = performance.now();
-    for (const o of view.pieces) if (o.move) { const { a, b, t, hop } = o.move, k = Math.min(1, (now - t) / 420), e = k * k * (3 - 2 * k); for (const q of ['x', 'y', 'z', 'scale']) o[q] = a[q] + (b[q] - a[q]) * e; o.y += Math.sin(Math.PI * k) * hop; if (k < 1) more = true; else o.move = null; }
+    for (const o of view.pieces) if (o.move) {
+      const { a, b, t, hop, long, march, D, over } = o.move, k = Math.min(1, (now - t) / long);
+      if (march) { const s = glide((k - .1) / .82), way = Math.atan2(b.x - a.x, b.z - a.z); o.x = a.x + (b.x - a.x) * s; o.z = a.z + (b.z - a.z) * s; o.face = k < .8 ? swing(o.rot, way, ease(k / .16)) : swing(way, o.rot, ease((k - .8) / .2)); if ((o.v & 7) === 2) ride(o, s, D, over); else stride(o, s * D); fadeStep(o, Math.min(ease(k / .14), ease((1 - k) / .14))); }
+      else { const e = ease(k); for (const q of ['x', 'y', 'z', 'scale']) o[q] = a[q] + (b[q] - a[q]) * e; o.y += Math.sin(Math.PI * k) * hop; }
+      if (k < 1) more = true; else { Object.assign(o, b); o.move = null; settle(o); }
+    }
     view.draw(); if (more) requestAnimationFrame(step); else ticking = false;
   };
   requestAnimationFrame(step);
@@ -127,52 +140,8 @@ function next() {                                             // whoever is not 
   }).catch(() => { if (busy === tag) { busy = ''; say = 'Stockfish did not answer. Start "Play Chess" again, then reload this page.'; show(); } });
 }
 function play(m, text) { say = text || ''; arrows = []; armed = 0; ms.push(E.uci(m)); picked = -1;
-  const done = () => { replay(); busy = ''; next(); wake(); }, a = view.pieces.find(p => p.sq === m.from), b = view.pieces.find(p => p.sq === m.to);
-  if (fights && !calm && !document.hidden && (m.piece & 7) === 4 && m.cap && a && b) fight(a, b, done); else done();
-}
-// ---- the fights. For now the castle has one: the ballista turns, shoots, and the enemy goes down. ----
-const ease = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
-let ear = null;
-function sound(kind) {                                        // made on the spot: a rattle of wood, a snap, a thud
-  try {
-    ear = ear || new AudioContext(); const t = ear.currentTime, long = { creak: .75, snap: .3, thud: .55 }[kind], n = ear.createBuffer(1, ear.sampleRate * long, ear.sampleRate), d = n.getChannelData(0); let low = 0;
-    for (let i = 0; i < d.length; i++) { const s = i / ear.sampleRate, w = Math.random() * 2 - 1; low += (w - low) * (kind === 'thud' ? .03 : .2); d[i] = kind === 'creak' ? low * (Math.sin(s * 75) > .82 ? 1 : .04) * .8 : kind === 'snap' ? (w * .5 * Math.exp(-s * 60) + Math.sin(s * 900 * Math.exp(-s * 4)) * .6 * Math.exp(-s * 16)) : (low * 5 + Math.sin(s * 330 * Math.exp(-s * 5))) * Math.exp(-s * 9) * .8; }
-    const q = ear.createBufferSource(), g = ear.createGain(); q.buffer = n; g.gain.value = .35; q.connect(g).connect(ear.destination); q.start(t);
-  } catch {}
-}
-function fight(a, b, done) {
-  const { inverse, mul, body, aim, norm, sub, PIVOT, chain } = view.tools, [ax, az] = view.spot(a.sq), [bx, bz] = view.spot(b.sq), D = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / D, dz = (bz - az) / D;
-  Object.assign(a, { x: ax, z: az, y: 0, glow: 0, move: null }); Object.assign(b, { x: bx, z: bz, y: 0, glow: 0, move: null });
-  const near = Math.sin(view.yaw) * dz - Math.cos(view.yaw) * dx >= 0 ? 1 : -1, sx = dz * near, sz = -dx * near;      // the side of the shot where the player sits
-  const high = [0, .55, .8, .8, .9, 1.0, 1.1][b.v & 7], from = [ax + dx * .12, PIVOT + .03, az + dz * .12], hit = [bx - dx * .1, high, bz - dz * .1], way = norm(sub(hit, from)), far = Math.hypot(...sub(hit, from));
-  let turn = Math.atan2(dx, dz) - a.rot; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); const up = Math.asin(way[1]);
-  const shot1 = { eye: [ax - dx * 1.25 + sx * 1.5, 2.25, az - dz * 1.25 + sz * 1.5], at: [ax + dx * .3, 1.12, az + dz * .3] }, shot2 = { eye: [bx - dx * 1.5 + sx * 2.3, 1.9, bz - dz * 1.5 + sz * 2.3], at: [bx + dx * .25, .5, bz + dz * .25] };
-  const FIRE = 1.75, LAND = FIRE + .16 + far * .055, DOWN = LAND + .62, END = LAND + 1.75, t0 = performance.now(), heard = {}, once = (k, f) => { if (!heard[k]) { heard[k] = 1; f(); } };
-  const mix = (p, q, k) => p.map((v, i) => v + (q[i] - v) * k), tint = b.v > 8 ? [.2, .1, .07] : [1.5, 1.1, .6], tall = [0, 1, 1.25, 1.5, 1.2, 1.7, 2][b.v & 7], bits = [];
-  let back = 0;
-  // it falls where there is room: straight back if it can, else towards the player, else away
-  const open = ([x, z]) => { const s = view.square([bx + x, bz + z]); return !view.pieces.some(p => p !== a && p.sq >= 0 && (p.sq === s || Math.hypot(p.x - bx - x, p.z - bz - z) < .5)); }, drop = [[dx, dz], [sx, sz], [-sx, -sz], [-dx, -dz]].find(open) || [dx, dz];
-  const finish = () => { if (!fighting) return; fighting = null; a.aim = null; b.tip = null; b.pin = null; view.bolts = []; view.bits = []; view.puffs = []; done(); const t = performance.now(), c = view.cine, f = () => { if (fighting || !c) return; const k = ease((performance.now() - t) / 800); view.cine = k < 1 ? { ...c, k: back * (1 - k) } : null; view.draw(); if (k < 1) requestAnimationFrame(f); }; f(); };
-  fighting = { skip: finish }; show(); view.marks.fill(0);
-  const step = () => {
-    if (!fighting) return; const t = (performance.now() - t0) / 1000, c = ease((t - FIRE + .05) / (LAND - FIRE + .25)); back = ease(t / .9);
-    view.cine = { k: back, eye: mix(shot1.eye, shot2.eye, c), at: mix(shot1.at, shot2.at, c) };
-    const kick = t > FIRE ? Math.exp(-(t - FIRE) * 7) * Math.sin((t - FIRE) * 40) * .05 : 0, turned = ease((t - .55) / .85);
-    if (t > .55) once('c', () => sound('creak'));
-    a.aim = { yaw: turn * turned, up: up * turned + kick, pull: t < FIRE ? 1 : Math.max(0, 1 - (t - FIRE) / .045), bolt: t < FIRE ? 1 : 0 };
-    if (t > FIRE) once('s', () => sound('snap'));
-    if (t >= FIRE && t < LAND) { const k = (t - FIRE) / (LAND - FIRE); view.bolts = [{ p: mix(from, hit, k), d: way }]; }
-    if (t >= LAND) {
-      once('h', () => { sound('thud'); view.bolts = []; b.pin = mul(inverse(body(b)), chain(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, hit[0] - way[0] * .02, hit[1] - way[1] * .02, hit[2] - way[2] * .02, 1]), aim(way)));
-        for (let i = 0; i < 16; i++) bits.push({ p0: [...hit], v: [dx * (.4 + Math.random() * 1.6) + (Math.random() - .5) * 1.6, .8 + Math.random() * 2, dz * (.4 + Math.random() * 1.6) + (Math.random() - .5) * 1.6], s: .01 + Math.random() * .018, axis: [Math.random(), Math.random(), .3], w: 6 + Math.random() * 14, seed: i, tint }); });
-      const f = Math.min(1, (t - LAND) / (DOWN - LAND)), rock = t > DOWN ? Math.abs(Math.sin((t - DOWN) * 11)) * Math.exp(-(t - DOWN) * 6) * .1 : 0; b.tip = { dir: drop, a: Math.PI / 2 * .985 * f * f * (.35 + .65 * f) - rock };
-      view.bits = bits.map(q => { let s = t - LAND, y = q.p0[1] + q.v[1] * s - 4.9 * s * s; const stop = (q.v[1] + Math.sqrt(q.v[1] ** 2 + 19.6 * q.p0[1])) / 9.8; if (y < q.s * .6) { y = q.s * .6; s = stop; } return { ...q, p: [q.p0[0] + q.v[0] * s, y, q.p0[2] + q.v[2] * s], a: q.w * s }; });
-      if (t > DOWN) once('d', () => sound('thud'));
-      const s = t - DOWN; view.puffs = s > 0 && s < 1.1 ? Array.from({ length: 12 }, (_, i) => { const l = i / 11 * tall * .9 + .15, w = (i % 2 ? 1 : -1) * (.12 + s * .4); return { p: [bx + drop[0] * (l + .2) + drop[1] * w, .07 + s * .13 + (i % 3) * .03, bz + drop[1] * (l + .2) - drop[0] * w], r: .1 + s * .3, a: .2 * (1 - s / 1.1), color: [.62, .55, .45] }; }) : [];
-    }
-    view.draw(); if (t > END) finish(); else requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
+  const done = () => { replay(); busy = ''; next(); wake(); }, a = view.pieces.find(p => p.sq === m.from), b = view.pieces.find(p => p.sq === (m.flag === 1 ? m.to + (st.turn ? -8 : 8) : m.to));
+  if (fights && !calm && !document.hidden && m.cap && a && b) fight(a, b, done); else done();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) fighting?.skip(); });
 let sleepers = []; const wake = () => { sleepers = sleepers.filter(f => !f()); };
@@ -180,8 +149,8 @@ let sleepers = []; const wake = () => { sleepers = sleepers.filter(f => !f()); }
 // ---- buttons ----
 for (const id of ['white', 'black']) { $(id).innerHTML = Object.entries(WHO).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); $(id).onchange = e => { players[id === 'black' ? 1 : 0] = e.target.value; busy = ''; if (players[1] === 'you' && players[0] !== 'you') spin(Math.PI); else if (players[0] === 'you') spin(0); next(); }; }
 $('level').onchange = e => { level = +e.target.value; save(); };
-$('undo').onclick = () => { ms.pop(); replay(); while (ms.length && players.includes('you') && who() !== 'you') { ms.pop(); replay(); } say = ''; arrows = []; armed = 0; busy = ''; next(); };
-$('new').onclick = () => { if (ms.length > 1 && !over && !armed) { armed = 1; show(); setTimeout(() => { if (armed) { armed = 0; show(); } }, 4000); return; } armed = 0; ms = []; say = ''; arrows = []; busy = ''; replay(); next(); };
+$('undo').onclick = () => { ms.pop(); replay(); while (ms.length && players.includes('you') && who() !== 'you') { ms.pop(); replay(); } say = ''; arrows = []; armed = 0; busy = ''; sweep(); next(); };
+$('new').onclick = () => { if (ms.length > 1 && !over && !armed) { armed = 1; show(); setTimeout(() => { if (armed) { armed = 0; show(); } }, 4000); return; } armed = 0; ms = []; say = ''; arrows = []; busy = ''; sweep(); replay(); next(); };
 function spin(to) { const a = view.yaw, d = Math.atan2(Math.sin(to - a), Math.cos(to - a)), t = performance.now(), f = () => { const k = calm ? 1 : Math.min(1, (performance.now() - t) / 700), e = k * k * (3 - 2 * k); view.yaw = a + d * e; view.draw(); if (k < 1) requestAnimationFrame(f); }; f(); }
 $('fights').onclick = () => { fights = !fights; localStorage.setItem('bryce-chess-fights', fights ? 'on' : 'off'); fighting?.skip(); show(); };
 $('turn').onclick = () => spin(Math.round(view.yaw / Math.PI) * Math.PI + Math.PI);
@@ -232,7 +201,7 @@ cv.onpointermove = e => {
   const dx = e.offsetX - act.x, dy = e.offsetY - act.y; if (Math.hypot(dx, dy) > 6) act.far = true;
   if (act.kind === 'pinch' && fingers.size === 2) { const [a, b] = [...fingers.values()]; view.zoom = Math.min(1.7, Math.max(.45, act.zoom * act.d / Math.hypot(a[0] - b[0], a[1] - b[1]))); view.draw(); }
   else if (act.kind === 'look' && act.far) { view.yaw = act.yaw - dx * .006; view.pitch = Math.min(1.5, Math.max(.3, act.pitch + dy * .005)); view.draw(); }
-  else if (act.kind === 'piece' && act.far) { const g = view.ground(e.offsetX, e.offsetY, .3); if (g) { const o = act.o; o.move = null; o.x = Math.max(-6, Math.min(6, g[0])); o.z = Math.max(-6, Math.min(6, g[1])); o.y = .22; o.glow = 1; show(); const t = view.square([o.x, o.z]); if (view.marks[t] === 3 || view.marks[t] === 4) view.marks[t] = 6; } }
+  else if (act.kind === 'piece' && act.far) { const g = view.ground(e.offsetX, e.offsetY, .3); if (g) { const o = act.o; o.move = null; settle(o); o.x = Math.max(-6, Math.min(6, g[0])); o.z = Math.max(-6, Math.min(6, g[1])); o.y = .22; o.glow = 1; show(); const t = view.square([o.x, o.z]); if (view.marks[t] === 3 || view.marks[t] === 4) view.marks[t] = 6; } }
   else if (act.kind === 'arrow') { const t = spotOf(e); act.to = t; view.arrows = t >= 0 && t !== act.s ? [{ from: act.s, to: t, color: ORANGE }] : []; view.draw(); }
 };
 cv.onpointerup = cv.onpointercancel = e => {

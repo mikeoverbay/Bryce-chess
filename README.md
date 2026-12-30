@@ -2,7 +2,7 @@
 
 A 3D chess set you play in your web browser. Drag the pieces, look around the table, and play against Stockfish, a friend, or Claude.
 
-![A castle taking aim](screenshot.jpg)
+![The witch queen burns a soldier](screenshot.jpg)
 
 ## Start it
 
@@ -31,7 +31,20 @@ White and Black can each be You, Claude or Stockfish. Stockfish has five levels,
 
 ## The fights
 
-When a castle takes a piece, the camera moves in, the ballista on its roof turns, and it shoots. The other pieces do not fight yet.
+The pieces are little people who walk to their squares. When one takes another, the camera moves in:
+
+| Piece | How it fights |
+| --- | --- |
+| Pawn | A foot soldier with a spear |
+| Knight | A lancer on horseback. He jumps over anyone in his way and runs his lance right through |
+| Bishop | Swings his crook |
+| Castle | Shoots the ballista on its roof |
+| Queen | A witch who throws fireballs. Her victim burns up and leaves a glowing scorch mark on the board |
+| King | Strikes with his sword |
+
+Beaten pieces fade from the board after 12 seconds, and scorch marks after 13.
+
+![The lancer](lancer.jpg)
 
 The version from before the fights is kept under the tag `classic`.
 
@@ -54,6 +67,9 @@ Add a name to the address, such as `http://localhost:8792/?second`, to keep a se
 | --- | --- |
 | `index.html` | The page, the buttons and the game |
 | `scene.js` | The 3D board and pieces, drawn with plain WebGL 2 and no libraries. It uses deferred shading, physically based materials and four lamps with shadow maps |
+| `figures.js` | The living pieces: their shapes, skeletons and movements, all built in code |
+| `fights.js` | Walking, fighting, fire and sounds |
+| `export.js` | Writes the living pieces as MD5 models: `node export.js folder` |
 | `rules.js` | The chess rules |
 | `textures/` | Photographed rock and planks |
 | `server.py` | Serves the page and talks to Stockfish |
