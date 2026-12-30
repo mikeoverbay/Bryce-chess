@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bryce's Chess Set</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#080b09;color:#efe6d6;font:16px/1.4 "Segoe UI",system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#view.piece{cursor:pointer}#view.hold{cursor:grabbing}
+header,footer{position:fixed;left:0;right:0;padding:14px 18px;pointer-events:none}
+header{top:0;background:linear-gradient(#080b09f2 45%,#080b0900)}
+footer{bottom:0;background:linear-gradient(#080b0900,#080b09f2 40%);padding-top:34px}
+h1{margin:0;font:600 25px/1.15 Georgia,serif;color:#e2b869}
+#status{margin:5px 0 0;font-size:19px;font-weight:600}
+#say{margin:3px 0 0;min-height:1.4em;max-width:62ch;color:#d5cbb9;text-wrap:pretty}
+#opening{margin:3px 0 0;font-size:14px;color:#a79d8a}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;pointer-events:auto}
+.row+.row{margin-top:9px}
+label{display:grid;gap:3px;font-size:13px;color:#c0b59f;flex:1 1 84px;min-width:0;max-width:210px}
+select{width:100%;min-width:0;text-overflow:ellipsis}
+button,select{font:inherit;color:#efe6d6;background:#1b201c;border:1px solid #4a4a3b;border-radius:7px;padding:9px 13px;min-height:42px;cursor:pointer}
+button{flex:1 1 auto;max-width:170px;white-space:nowrap}
+@media(max-width:480px){header,footer{padding-left:12px;padding-right:12px}button,select{padding:8px 7px;font-size:15px}.row{gap:6px}#tip{font-size:12px}}
+button:hover:not(:disabled),select:hover{border-color:#e2b869}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid #e2b869;outline-offset:2px}
+#new{background:#e2b869;border-color:#e2b869;color:#1c1406;font-weight:600}
+#tip{margin:9px 0 0;font-size:13px;color:#a79d8a}
+#promo{position:fixed;inset:0;display:grid;place-items:center;background:#0009}
+#promo[hidden]{display:none}
+#promo div{background:#161a17;border:1px solid #e2b869;border-radius:10px;padding:18px;display:flex;flex-wrap:wrap;gap:8px;max-width:340px}
+#promo p{margin:0;flex-basis:100%;font-size:18px}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="3D chess board"></canvas>
+<header><h1>Bryce's Chess Set</h1><p id="status" aria-live="polite"></p><p id="say" aria-live="polite"></p><p id="opening"></p></header>
+<footer>
+  <div class="row">
+    <label>White<select id="white"></select></label>
+    <label>Black<select id="black"></select></label>
+    <label>Stockfish<select id="level"><option value="1">Beginner</option><option value="2">Easy</option><option value="3">Club player</option><option value="4">Strong</option><option value="5">Full power</option></select></label>
+  </div>
+  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="new">New game</button></div>
+  <p id="tip">Drag a piece to move it. Drag the table to look around, wheel to zoom. Right-drag an arrow to ask about a move.</p>
+</footer>
+<div id="promo" hidden><div role="dialog" aria-label="Choose a piece"><p>Your pawn made it! Turn it into a:</p><button data-p="q">Queen</button><button data-p="n">Knight</button><button data-p="r">Rook</button><button data-p="b">Bishop</button></div></div>
+<script src="rules.js"></script>
+<script src="scene.js"></script>
+<script>
+const E = Engine, $ = id => document.getElementById(id), KEY = 'bryce-chess' + location.search;   // a ?name in the address keeps a second game apart
+const NAMES = ['', 'pawn', 'knight', 'bishop', 'rook', 'queen', 'king'], WHO = { you: 'You', claude: 'Claude', stockfish: 'Stockfish' };
+const BLUE = [.16, .5, 1], ORANGE = [1, .45, .06];
+let view; try { view = Scene.create($('view')); } catch (e) { $('status').textContent = e.message; throw e; }
+
+// ---- the game ----
+let ms = [], players = ['you', 'stockfish'], level = 2, st, sans, keys, over, say = '', picked = -1, arrows = [], busy = '', armed = 0;
+try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { ms = d.ms; players = d.players; level = d.level; say = d.say || ''; } } catch {}
+const save = () => localStorage.setItem(KEY, JSON.stringify({ ms, players, level, say }));
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const find = (s, u) => E.legal(s).find(m => E.uci(m) === u);
+function words(s, m) {
+  if (m.flag === 2) return `castle ${m.to > m.from ? 'on the king side' : 'on the queen side'}`;
+  return `${NAMES[m.piece & 7]} from ${E.name(m.from).toUpperCase()} ${m.cap ? `takes the ${NAMES[m.cap & 7]} on` : 'to'} ${E.name(m.to).toUpperCase()}${m.promo ? ' and becomes a ' + NAMES[m.promo] : ''}`;
+}
+// Plays the whole game through from the start. Each of the 32 pieces keeps its number, so any change can be shown as pieces walking.
+function replay() {
+  st = E.load(E.START); sans = []; keys = [E.key(st)];
+  const at = new Array(64).fill(-1), all = []; st.b.forEach((v, s) => { if (v) { at[s] = all.length; all.push({ id: all.length, v, sq: s, out: -1 }); } });
+  const gone = [0, 0]; let good = 0;
+  for (const u of ms) {
+    const m = find(st, u); if (!m) break; good++;
+    if (m.cap) { const s = m.flag === 1 ? m.to + (st.turn ? -8 : 8) : m.to, q = all[at[s]]; q.out = gone[q.v >> 3]++; q.v = m.cap; at[s] = -1; }
+    const p = all[at[m.from]]; at[m.from] = -1; at[m.to] = p.id; p.sq = m.to; if (m.promo) p.v = (p.v & 8) + m.promo;
+    if (m.flag === 2) { const right = m.to > m.from, a = right ? m.to + 1 : m.to - 2, b = right ? m.to - 1 : m.to + 1; at[b] = at[a]; at[a] = -1; all[at[b]].sq = b; }
+    sans.push(E.san(st, m)); E.make(st, m); keys.push(E.key(st));
+  }
+  ms = ms.slice(0, good); over = E.result(st, keys);
+  for (const p of all) {                                      // where each piece should stand now
+    const side = p.v >> 3, [x, z] = view.spot(p.sq), rot = (side ? 0 : Math.PI) + ((p.v & 7) === 2 ? .95 : 0);
+    const goal = p.out < 0 ? { x, z, y: 0, scale: 1 } : { x: (p.out - 7) * .62, z: side ? 5.45 : -5.45, y: -.42, scale: .8 };
+    let o = view.pieces.find(q => q.id === p.id); if (!o) view.pieces.push(o = { id: p.id, ...goal, goal });
+    o.v = p.v; o.rot = rot; o.sq = p.out < 0 ? p.sq : -1;
+    if (['x', 'y', 'z', 'scale'].some(k => Math.abs(o[k] - goal[k]) > .001)) walk(o, goal); else o.move = null;
+  }
+}
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function walk(o, goal) { if (calm || document.hidden) { Object.assign(o, goal); o.move = null; } else { o.move = { a: { x: o.x, y: o.y, z: o.z, scale: o.scale }, b: goal, t: performance.now(), hop: Math.min(1.1, .25 + .12 * Math.hypot(goal.x - o.x, goal.z - o.z)) }; tick(); } }
+let ticking = false;
+function tick() {
+  if (ticking) return; ticking = true;
+  const step = () => {
+    let more = false; const now = performance.now();
+    for (const o of view.pieces) if (o.move) { const { a, b, t, hop } = o.move, k = Math.min(1, (now - t) / 420), e = k * k * (3 - 2 * k); for (const q of ['x', 'y', 'z', 'scale']) o[q] = a[q] + (b[q] - a[q]) * e; o.y += Math.sin(Math.PI * k) * hop; if (k < 1) more = true; else o.move = null; }
+    view.draw(); if (more) requestAnimationFrame(step); else ticking = false;
+  };
+  requestAnimationFrame(step);
+}
+const who = () => players[st.turn], mine = () => !over && who() === 'you';
+
+function show() {
+  const M = view.marks.fill(0), last = ms.at(-1);
+  if (last) { M[E.sq(last.slice(0, 2))] = 1; M[E.sq(last.slice(2, 4))] = 1; }
+  if (E.inCheck(st)) M[st.k[st.turn]] = 5;
+  if (picked >= 0) { M[picked] = 2; for (const m of E.legal(st)) if (m.from === picked) M[m.to] = m.cap ? 4 : 3; }
+  view.arrows = arrows; view.draw();
+  const side = st.turn ? 'Black' : 'White', check = E.inCheck(st) ? ' Check!' : '';
+  $('status').textContent = over === 'checkmate' ? `Checkmate! ${st.turn ? 'White' : 'Black'} wins.` : over ? `A draw: ${over}.` : who() === 'you' ? (players.includes('you') && players[0] !== players[1] ? 'Your move.' : `${side} to move.`) + check : `${WHO[who()]} is thinking…${check}`;
+  $('say').textContent = say; const o = E.opening(keys); $('opening').textContent = o ? `${o.name}: ${o.note[0].toLowerCase() + o.note.slice(1)}` : '';
+  $('white').value = players[0]; $('black').value = players[1]; $('level').value = level; $('level').disabled = !players.includes('stockfish');
+  $('undo').disabled = !ms.length; $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
+}
+const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error(r.status); return r.headers.get('Content-Type').includes('json') ? r.json() : null; };
+function next() {                                             // whoever is not a person gets asked for a move
+  picked = -1; save(); show(); if (over || who() === 'you') return;
+  const line = ms.join(' '), tag = who() + line; if (busy === tag) return; busy = tag;
+  if (who() === 'claude') { post('/event', { last: sans.at(-1) || '-', ply: ms.length, fen: E.fen(st), over: '-' }).catch(() => {}); return; }
+  const from = performance.now();
+  post('/play', { moves: line, level: +level }).then(async r => {
+    const left = 650 - (performance.now() - from); if (left > 0 && !document.hidden) await new Promise(f => setTimeout(f, left));
+    if (busy !== tag || ms.join(' ') !== line || who() !== 'stockfish') return;
+    const m = find(st, r.move); if (!m) throw Error('no move'); play(m, 'Stockfish: ' + words(st, m) + '.');
+  }).catch(() => { if (busy === tag) { busy = ''; say = 'Stockfish did not answer. Start "Play Chess" again, then reload this page.'; show(); } });
+}
+function play(m, text) { say = text || ''; arrows = []; armed = 0; ms.push(E.uci(m)); replay(); busy = ''; next(); wake(); }
+let sleepers = []; const wake = () => { sleepers = sleepers.filter(f => !f()); };
+
+// ---- buttons ----
+for (const id of ['white', 'black']) { $(id).innerHTML = Object.entries(WHO).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); $(id).onchange = e => { players[id === 'black' ? 1 : 0] = e.target.value; busy = ''; if (players[1] === 'you' && players[0] !== 'you') spin(Math.PI); else if (players[0] === 'you') spin(0); next(); }; }
+$('level').onchange = e => { level = +e.target.value; save(); };
+$('undo').onclick = () => { ms.pop(); replay(); while (ms.length && players.includes('you') && who() !== 'you') { ms.pop(); replay(); } say = ''; arrows = []; armed = 0; busy = ''; next(); };
+$('new').onclick = () => { if (ms.length > 1 && !over && !armed) { armed = 1; show(); setTimeout(() => { if (armed) { armed = 0; show(); } }, 4000); return; } armed = 0; ms = []; say = ''; arrows = []; busy = ''; replay(); next(); };
+function spin(to) { const a = view.yaw, d = Math.atan2(Math.sin(to - a), Math.cos(to - a)), t = performance.now(), f = () => { const k = calm ? 1 : Math.min(1, (performance.now() - t) / 700), e = k * k * (3 - 2 * k); view.yaw = a + d * e; view.draw(); if (k < 1) requestAnimationFrame(f); }; f(); }
+$('turn').onclick = () => spin(Math.round(view.yaw / Math.PI) * Math.PI + Math.PI);
+const worth = s => s.mate !== undefined ? (s.mate > 0 ? 100000 - s.mate : -100000 - s.mate) : s.cp || 0;
+$('hint').onclick = async () => {
+  const line = ms.join(' '); $('hint').disabled = true;
+  try { const r = await post('/judge', { moves: line }); if (ms.join(' ') !== line) return; const m = find(st, r.move); arrows = [{ from: m.from, to: m.to, color: BLUE }]; say = `Try this: ${words(st, m)}.` + (r.score.mate > 0 ? ` It leads to checkmate in ${r.score.mate}.` : ''); } catch { say = 'Stockfish did not answer.'; }
+  show();
+};
+async function judge(from, to) {                              // an orange arrow asks what a move is worth
+  const m = E.legal(st).find(x => x.from === from && x.to === to), line = ms.join(' ');
+  arrows = [{ from, to, color: ORANGE }];
+  if (!m) { say = over ? '' : `${st.b[from] ? cap(NAMES[st.b[from] & 7]) : 'Nothing'} can go from ${E.name(from).toUpperCase()} to ${E.name(to).toUpperCase()} right now.`.replace(/^(\w+) can/, (a, b) => b === 'Nothing' ? a : `The ${b.toLowerCase()} can't`); return show(); }
+  say = 'Stockfish is looking at your arrow…'; show();
+  try {
+    const r = await post('/judge', { moves: line, ask: E.uci(m) }); if (ms.join(' ') !== line) return;
+    const a = worth(r.asked), b = worth(r.score), loss = b - a, best = find(st, r.move), what = cap(words(st, m)), same = best.from === m.from && best.to === m.to;
+    const better = ` Better: ${words(st, best)}.`;
+    say = a > 90000 ? `${what}: yes! It leads to checkmate in ${r.asked.mate}.` : a < -90000 && b > -90000 ? `${what}: careful, that walks into checkmate.${better}` : same || loss < 25 ? `${what}: a great move.` : loss < 70 ? `${what}: a good move.` : loss < 160 ? `${what}: playable.${better}` : `${what}: that costs you about ${loss >= 850 ? 'a queen' : loss >= 450 ? 'a rook' : loss >= 270 ? 'a knight or bishop' : 'two pawns'}.${better}`;
+  } catch { say = 'Stockfish did not answer.'; }
+  show();
+}
+let choose = null;
+$('promo').onclick = e => { const p = e.target.dataset.p; if (p) { $('promo').hidden = true; const f = choose; choose = null; f(p); } else if (e.target === $('promo')) { $('promo').hidden = true; choose = null; replay(); show(); } };
+function tryMove(from, to) {
+  const L = E.legal(st).filter(m => m.from === from && m.to === to); if (!L.length) return false;
+  if (L.length === 1) play(L[0]); else { choose = p => play(L.find(m => E.uci(m).endsWith(p))); $('promo').hidden = false; $('promo').querySelector('button').focus(); }
+  return true;
+}
+
+// ---- mouse and fingers ----
+const cv = $('view'), fingers = new Map(); let act = null;
+const spotOf = e => { const p = view.pick(e.offsetX, e.offsetY); return p && p.sq >= 0 ? p.sq : view.square(view.ground(e.offsetX, e.offsetY)); };
+cv.oncontextmenu = e => e.preventDefault();
+cv.onpointerdown = e => {
+  cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (fingers.size === 2) { if (act?.o) { act.o.glow = 0; replay(); } const [a, b] = [...fingers.values()]; act = { kind: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), zoom: view.zoom }; return; }
+  const s = spotOf(e), base = { x: e.offsetX, y: e.offsetY, yaw: view.yaw, pitch: view.pitch, s };
+  if (e.button === 2) { act = { kind: s >= 0 ? 'arrow' : 'look', ...base }; return; }
+  if (e.button) return;
+  if (mine() && s >= 0 && st.b[s] && st.b[s] >> 3 === st.turn) { const was = picked === s; picked = s; arrows = []; act = { kind: 'piece', o: view.pieces.find(p => p.sq === s), was, ...base }; show(); cv.className = 'hold'; return; }
+  act = { kind: 'look', ...base };
+};
+cv.onpointermove = e => {
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (!act) { const s = mine() ? spotOf(e) : -1; cv.className = s >= 0 && st.b[s] && st.b[s] >> 3 === st.turn ? 'piece' : ''; return; }
+  const dx = e.offsetX - act.x, dy = e.offsetY - act.y; if (Math.hypot(dx, dy) > 6) act.far = true;
+  if (act.kind === 'pinch' && fingers.size === 2) { const [a, b] = [...fingers.values()]; view.zoom = Math.min(1.7, Math.max(.45, act.zoom * act.d / Math.hypot(a[0] - b[0], a[1] - b[1]))); view.draw(); }
+  else if (act.kind === 'look' && act.far) { view.yaw = act.yaw - dx * .006; view.pitch = Math.min(1.5, Math.max(.3, act.pitch + dy * .005)); view.draw(); }
+  else if (act.kind === 'piece' && act.far) { const g = view.ground(e.offsetX, e.offsetY, .3); if (g) { const o = act.o; o.move = null; o.x = Math.max(-6, Math.min(6, g[0])); o.z = Math.max(-6, Math.min(6, g[1])); o.y = .22; o.glow = 1; show(); const t = view.square([o.x, o.z]); if (view.marks[t] === 3 || view.marks[t] === 4) view.marks[t] = 6; } }
+  else if (act.kind === 'arrow') { const t = spotOf(e); act.to = t; view.arrows = t >= 0 && t !== act.s ? [{ from: act.s, to: t, color: ORANGE }] : []; view.draw(); }
+};
+cv.onpointerup = cv.onpointercancel = e => {
+  fingers.delete(e.pointerId); const a = act; act = fingers.size ? act : null; cv.className = ''; if (!a) return;
+  if (a.kind === 'piece') {
+    a.o.glow = 0;
+    if (a.far) { const t = view.square([a.o.x, a.o.z]), from = picked; if (e.type === 'pointerup' && tryMove(from, t)) return; picked = -1; replay(); }
+    else if (a.was) picked = -1;
+    show();
+  } else if (a.kind === 'arrow') { if (a.to >= 0 && a.to !== a.s && a.far) judge(a.s, a.to); else { arrows = []; show(); } }
+  else if (a.kind === 'look' && !a.far && picked >= 0) { if (a.s < 0 || !tryMove(picked, a.s)) { picked = -1; show(); } }
+};
+cv.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.min(1.7, Math.max(.45, view.zoom * Math.exp(e.deltaY * .001))); view.draw(); }, { passive: false });
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('promo').hidden = true; choose = null; picked = -1; arrows = []; replay(); show(); } });
+
+// ---- for Claude ----
+window.chess = {
+  position: () => ({ fen: E.fen(st), ply: ms.length, moves: sans.join(' '), turn: st.turn ? 'black' : 'white', players, level, over }),
+  // Plays a move for the side Claude has. The answer comes when it is Claude's turn again or the game is over.
+  async move(san, ply, text = '') {
+    if (over) return 'refused: the game is over'; if (who() !== 'claude') return 'refused: it is not Claude’s turn'; if (ply !== ms.length) return 'refused: the board has changed';
+    const m = E.legal(st).find(x => E.san(st, x).replace(/[+#]/g, '') === san.replace(/[+#]/g, '')); if (!m) return 'refused: not a legal move';
+    const done = new Promise(f => { const t = setTimeout(() => f('waiting'), 15000); sleepers.push(() => { if (!over && who() === 'stockfish') return false; clearTimeout(t); f('ok'); return true; }); });
+    play(m, `Claude: ${words(st, m)}.${text ? ' ' + text : ''}`); await done; return this.position();
+  },
+};
+if (players[1] === 'you' && players[0] !== 'you') view.yaw = Math.PI;
+const fit = () => { view.top = Math.max(view.top, innerWidth < 480 ? 168 : 120, document.querySelector('header').offsetHeight); view.bottom = document.querySelector('footer').offsetHeight - 30; view.draw(); };
+for (const q of ['header', 'footer']) new ResizeObserver(fit).observe(document.querySelector(q)); fit();
+replay(); next();
+</script>
+</body>
+</html>
