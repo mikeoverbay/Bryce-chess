@@ -3,7 +3,7 @@ Start it with:  python server.py --open"""
 import json, os, re, subprocess, sys, threading, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
-PORT = 8792
+PORT = int(os.environ.get("CHESS_PORT", 8792))
 URL = f"http://localhost:{PORT}/"
 HOSTS = (f"localhost:{PORT}", f"127.0.0.1:{PORT}")
 FILES = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"), "/rules.js": ("rules.js", "text/javascript"), "/scene.js": ("scene.js", "text/javascript")}
@@ -60,7 +60,8 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def do_GET(self):
-        f = FILES.get(self.path.split("?")[0])
+        path = self.path.split("?")[0]
+        f = FILES.get(path) or (re.fullmatch(r"/textures/\w+\.jpg", path) and os.path.isfile(HERE + path) and (path[1:], "image/jpeg"))
         if self.headers.get("Host") not in HOSTS or not f:
             return self.reply(404)
         with open(os.path.join(HERE, f[0]), "rb") as h:

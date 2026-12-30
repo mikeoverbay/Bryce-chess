@@ -11,11 +11,13 @@ html,body{margin:0;height:100%;background:#080b09;color:#efe6d6;font:16px/1.4 "S
 #view.piece{cursor:pointer}#view.hold{cursor:grabbing}
 header,footer{position:fixed;left:0;right:0;padding:14px 18px;pointer-events:none}
 header{top:0;background:linear-gradient(#080b09f2 45%,#080b0900)}
+footer{transition:opacity .3s}body.fight footer{opacity:0;pointer-events:none}
 footer{bottom:0;background:linear-gradient(#080b0900,#080b09f2 40%);padding-top:34px}
 h1{margin:0;font:600 25px/1.15 Georgia,serif;color:#e2b869}
 #status{margin:5px 0 0;font-size:19px;font-weight:600}
 #say{margin:3px 0 0;min-height:1.4em;max-width:62ch;color:#d5cbb9;text-wrap:pretty}
 #opening{margin:3px 0 0;font-size:14px;color:#a79d8a}
+body.fight .row{pointer-events:none}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;pointer-events:auto}
 .row+.row{margin-top:9px}
 label{display:grid;gap:3px;font-size:13px;color:#c0b59f;flex:1 1 84px;min-width:0;max-width:210px}
@@ -43,8 +45,8 @@ button:disabled{opacity:.45;cursor:default}
     <label>Black<select id="black"></select></label>
     <label>Stockfish<select id="level"><option value="1">Beginner</option><option value="2">Easy</option><option value="3">Club player</option><option value="4">Strong</option><option value="5">Full power</option></select></label>
   </div>
-  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="new">New game</button></div>
-  <p id="tip">Drag a piece to move it. Drag the table to look around, wheel to zoom. Right-drag an arrow to ask about a move.</p>
+  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="new">New game</button></div>
+  <p id="tip">Drag a piece to move it. Drag the table to look around, wheel to zoom. Right-drag an arrow to ask about a move. Click to skip a fight.</p>
 </footer>
 <div id="promo" hidden><div role="dialog" aria-label="Choose a piece"><p>Your pawn made it! Turn it into a:</p><button data-p="q">Queen</button><button data-p="n">Knight</button><button data-p="r">Rook</button><button data-p="b">Bishop</button></div></div>
 <script src="rules.js"></script>
@@ -56,7 +58,7 @@ const BLUE = [.16, .5, 1], ORANGE = [1, .45, .06];
 let view; try { view = Scene.create($('view')); } catch (e) { $('status').textContent = e.message; throw e; }
 
 // ---- the game ----
-let ms = [], players = ['you', 'stockfish'], level = 2, st, sans, keys, over, say = '', picked = -1, arrows = [], busy = '', armed = 0;
+let ms = [], players = ['you', 'stockfish'], level = 2, st, sans, keys, over, say = '', picked = -1, arrows = [], busy = '', armed = 0, fighting = null, fights = localStorage.getItem('bryce-chess-fights') !== 'off';
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { ms = d.ms; players = d.players; level = d.level; say = d.say || ''; } } catch {}
 const save = () => localStorage.setItem(KEY, JSON.stringify({ ms, players, level, say }));
 const cap = s => s[0].toUpperCase() + s.slice(1);
@@ -98,7 +100,7 @@ function tick() {
   };
   requestAnimationFrame(step);
 }
-const who = () => players[st.turn], mine = () => !over && who() === 'you';
+const who = () => players[st.turn], mine = () => !over && !fighting && who() === 'you';
 
 function show() {
   const M = view.marks.fill(0), last = ms.at(-1);
@@ -110,7 +112,7 @@ function show() {
   $('status').textContent = over === 'checkmate' ? `Checkmate! ${st.turn ? 'White' : 'Black'} wins.` : over ? `A draw: ${over}.` : who() === 'you' ? (players.includes('you') && players[0] !== players[1] ? 'Your move.' : `${side} to move.`) + check : `${WHO[who()]} is thinking…${check}`;
   $('say').textContent = say; const o = E.opening(keys); $('opening').textContent = o ? `${o.name}: ${o.note[0].toLowerCase() + o.note.slice(1)}` : '';
   $('white').value = players[0]; $('black').value = players[1]; $('level').value = level; $('level').disabled = !players.includes('stockfish');
-  $('undo').disabled = !ms.length; $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
+  $('undo').disabled = !ms.length || !!fighting; for (const id of ['new', 'white', 'black']) $(id).disabled = !!fighting; document.body.classList.toggle('fight', !!fighting); if (fighting) $('status').textContent = 'Attack!'; $('fights').textContent = fights ? 'Fights on' : 'Fights off'; $('fights').setAttribute('aria-pressed', fights); $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
 }
 const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error(r.status); return r.headers.get('Content-Type').includes('json') ? r.json() : null; };
 function next() {                                             // whoever is not a person gets asked for a move
@@ -124,7 +126,55 @@ function next() {                                             // whoever is not 
     const m = find(st, r.move); if (!m) throw Error('no move'); play(m, 'Stockfish: ' + words(st, m) + '.');
   }).catch(() => { if (busy === tag) { busy = ''; say = 'Stockfish did not answer. Start "Play Chess" again, then reload this page.'; show(); } });
 }
-function play(m, text) { say = text || ''; arrows = []; armed = 0; ms.push(E.uci(m)); replay(); busy = ''; next(); wake(); }
+function play(m, text) { say = text || ''; arrows = []; armed = 0; ms.push(E.uci(m)); picked = -1;
+  const done = () => { replay(); busy = ''; next(); wake(); }, a = view.pieces.find(p => p.sq === m.from), b = view.pieces.find(p => p.sq === m.to);
+  if (fights && !calm && !document.hidden && (m.piece & 7) === 4 && m.cap && a && b) fight(a, b, done); else done();
+}
+// ---- the fights. For now the castle has one: the ballista turns, shoots, and the enemy goes down. ----
+const ease = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
+let ear = null;
+function sound(kind) {                                        // made on the spot: a rattle of wood, a snap, a thud
+  try {
+    ear = ear || new AudioContext(); const t = ear.currentTime, long = { creak: .75, snap: .3, thud: .55 }[kind], n = ear.createBuffer(1, ear.sampleRate * long, ear.sampleRate), d = n.getChannelData(0); let low = 0;
+    for (let i = 0; i < d.length; i++) { const s = i / ear.sampleRate, w = Math.random() * 2 - 1; low += (w - low) * (kind === 'thud' ? .03 : .2); d[i] = kind === 'creak' ? low * (Math.sin(s * 75) > .82 ? 1 : .04) * .8 : kind === 'snap' ? (w * .5 * Math.exp(-s * 60) + Math.sin(s * 900 * Math.exp(-s * 4)) * .6 * Math.exp(-s * 16)) : (low * 5 + Math.sin(s * 330 * Math.exp(-s * 5))) * Math.exp(-s * 9) * .8; }
+    const q = ear.createBufferSource(), g = ear.createGain(); q.buffer = n; g.gain.value = .35; q.connect(g).connect(ear.destination); q.start(t);
+  } catch {}
+}
+function fight(a, b, done) {
+  const { inverse, mul, body, aim, norm, sub, PIVOT, chain } = view.tools, [ax, az] = view.spot(a.sq), [bx, bz] = view.spot(b.sq), D = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / D, dz = (bz - az) / D;
+  Object.assign(a, { x: ax, z: az, y: 0, glow: 0, move: null }); Object.assign(b, { x: bx, z: bz, y: 0, glow: 0, move: null });
+  const near = Math.sin(view.yaw) * dz - Math.cos(view.yaw) * dx >= 0 ? 1 : -1, sx = dz * near, sz = -dx * near;      // the side of the shot where the player sits
+  const high = [0, .55, .8, .8, .9, 1.0, 1.1][b.v & 7], from = [ax + dx * .12, PIVOT + .03, az + dz * .12], hit = [bx - dx * .1, high, bz - dz * .1], way = norm(sub(hit, from)), far = Math.hypot(...sub(hit, from));
+  let turn = Math.atan2(dx, dz) - a.rot; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); const up = Math.asin(way[1]);
+  const shot1 = { eye: [ax - dx * 1.25 + sx * 1.5, 2.25, az - dz * 1.25 + sz * 1.5], at: [ax + dx * .3, 1.12, az + dz * .3] }, shot2 = { eye: [bx - dx * 1.5 + sx * 2.3, 1.9, bz - dz * 1.5 + sz * 2.3], at: [bx + dx * .25, .5, bz + dz * .25] };
+  const FIRE = 1.75, LAND = FIRE + .16 + far * .055, DOWN = LAND + .62, END = LAND + 1.75, t0 = performance.now(), heard = {}, once = (k, f) => { if (!heard[k]) { heard[k] = 1; f(); } };
+  const mix = (p, q, k) => p.map((v, i) => v + (q[i] - v) * k), tint = b.v > 8 ? [.2, .1, .07] : [1.5, 1.1, .6], tall = [0, 1, 1.25, 1.5, 1.2, 1.7, 2][b.v & 7], bits = [];
+  let back = 0;
+  // it falls where there is room: straight back if it can, else towards the player, else away
+  const open = ([x, z]) => { const s = view.square([bx + x, bz + z]); return !view.pieces.some(p => p !== a && p.sq >= 0 && (p.sq === s || Math.hypot(p.x - bx - x, p.z - bz - z) < .5)); }, drop = [[dx, dz], [sx, sz], [-sx, -sz], [-dx, -dz]].find(open) || [dx, dz];
+  const finish = () => { if (!fighting) return; fighting = null; a.aim = null; b.tip = null; b.pin = null; view.bolts = []; view.bits = []; view.puffs = []; done(); const t = performance.now(), c = view.cine, f = () => { if (fighting || !c) return; const k = ease((performance.now() - t) / 800); view.cine = k < 1 ? { ...c, k: back * (1 - k) } : null; view.draw(); if (k < 1) requestAnimationFrame(f); }; f(); };
+  fighting = { skip: finish }; show(); view.marks.fill(0);
+  const step = () => {
+    if (!fighting) return; const t = (performance.now() - t0) / 1000, c = ease((t - FIRE + .05) / (LAND - FIRE + .25)); back = ease(t / .9);
+    view.cine = { k: back, eye: mix(shot1.eye, shot2.eye, c), at: mix(shot1.at, shot2.at, c) };
+    const kick = t > FIRE ? Math.exp(-(t - FIRE) * 7) * Math.sin((t - FIRE) * 40) * .05 : 0, turned = ease((t - .55) / .85);
+    if (t > .55) once('c', () => sound('creak'));
+    a.aim = { yaw: turn * turned, up: up * turned + kick, pull: t < FIRE ? 1 : Math.max(0, 1 - (t - FIRE) / .045), bolt: t < FIRE ? 1 : 0 };
+    if (t > FIRE) once('s', () => sound('snap'));
+    if (t >= FIRE && t < LAND) { const k = (t - FIRE) / (LAND - FIRE); view.bolts = [{ p: mix(from, hit, k), d: way }]; }
+    if (t >= LAND) {
+      once('h', () => { sound('thud'); view.bolts = []; b.pin = mul(inverse(body(b)), chain(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, hit[0] - way[0] * .02, hit[1] - way[1] * .02, hit[2] - way[2] * .02, 1]), aim(way)));
+        for (let i = 0; i < 16; i++) bits.push({ p0: [...hit], v: [dx * (.4 + Math.random() * 1.6) + (Math.random() - .5) * 1.6, .8 + Math.random() * 2, dz * (.4 + Math.random() * 1.6) + (Math.random() - .5) * 1.6], s: .01 + Math.random() * .018, axis: [Math.random(), Math.random(), .3], w: 6 + Math.random() * 14, seed: i, tint }); });
+      const f = Math.min(1, (t - LAND) / (DOWN - LAND)), rock = t > DOWN ? Math.abs(Math.sin((t - DOWN) * 11)) * Math.exp(-(t - DOWN) * 6) * .1 : 0; b.tip = { dir: drop, a: Math.PI / 2 * .985 * f * f * (.35 + .65 * f) - rock };
+      view.bits = bits.map(q => { let s = t - LAND, y = q.p0[1] + q.v[1] * s - 4.9 * s * s; const stop = (q.v[1] + Math.sqrt(q.v[1] ** 2 + 19.6 * q.p0[1])) / 9.8; if (y < q.s * .6) { y = q.s * .6; s = stop; } return { ...q, p: [q.p0[0] + q.v[0] * s, y, q.p0[2] + q.v[2] * s], a: q.w * s }; });
+      if (t > DOWN) once('d', () => sound('thud'));
+      const s = t - DOWN; view.puffs = s > 0 && s < 1.1 ? Array.from({ length: 12 }, (_, i) => { const l = i / 11 * tall * .9 + .15, w = (i % 2 ? 1 : -1) * (.12 + s * .4); return { p: [bx + drop[0] * (l + .2) + drop[1] * w, .07 + s * .13 + (i % 3) * .03, bz + drop[1] * (l + .2) - drop[0] * w], r: .1 + s * .3, a: .2 * (1 - s / 1.1), color: [.62, .55, .45] }; }) : [];
+    }
+    view.draw(); if (t > END) finish(); else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) fighting?.skip(); });
 let sleepers = []; const wake = () => { sleepers = sleepers.filter(f => !f()); };
 
 // ---- buttons ----
@@ -133,6 +183,7 @@ $('level').onchange = e => { level = +e.target.value; save(); };
 $('undo').onclick = () => { ms.pop(); replay(); while (ms.length && players.includes('you') && who() !== 'you') { ms.pop(); replay(); } say = ''; arrows = []; armed = 0; busy = ''; next(); };
 $('new').onclick = () => { if (ms.length > 1 && !over && !armed) { armed = 1; show(); setTimeout(() => { if (armed) { armed = 0; show(); } }, 4000); return; } armed = 0; ms = []; say = ''; arrows = []; busy = ''; replay(); next(); };
 function spin(to) { const a = view.yaw, d = Math.atan2(Math.sin(to - a), Math.cos(to - a)), t = performance.now(), f = () => { const k = calm ? 1 : Math.min(1, (performance.now() - t) / 700), e = k * k * (3 - 2 * k); view.yaw = a + d * e; view.draw(); if (k < 1) requestAnimationFrame(f); }; f(); }
+$('fights').onclick = () => { fights = !fights; localStorage.setItem('bryce-chess-fights', fights ? 'on' : 'off'); fighting?.skip(); show(); };
 $('turn').onclick = () => spin(Math.round(view.yaw / Math.PI) * Math.PI + Math.PI);
 const worth = s => s.mate !== undefined ? (s.mate > 0 ? 100000 - s.mate : -100000 - s.mate) : s.cp || 0;
 $('hint').onclick = async () => {
@@ -166,6 +217,7 @@ const cv = $('view'), fingers = new Map(); let act = null;
 const spotOf = e => { const p = view.pick(e.offsetX, e.offsetY); return p && p.sq >= 0 ? p.sq : view.square(view.ground(e.offsetX, e.offsetY)); };
 cv.oncontextmenu = e => e.preventDefault();
 cv.onpointerdown = e => {
+  if (fighting) return fighting.skip();                       // a click ends the show
   cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.offsetX, e.offsetY]);
   if (fingers.size === 2) { if (act?.o) { act.o.glow = 0; replay(); } const [a, b] = [...fingers.values()]; act = { kind: 'pinch', d: Math.hypot(a[0] - b[0], a[1] - b[1]), zoom: view.zoom }; return; }
   const s = spotOf(e), base = { x: e.offsetX, y: e.offsetY, yaw: view.yaw, pitch: view.pitch, s };
@@ -194,16 +246,16 @@ cv.onpointerup = cv.onpointercancel = e => {
   else if (a.kind === 'look' && !a.far && picked >= 0) { if (a.s < 0 || !tryMove(picked, a.s)) { picked = -1; show(); } }
 };
 cv.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.min(1.7, Math.max(.45, view.zoom * Math.exp(e.deltaY * .001))); view.draw(); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'Escape') { $('promo').hidden = true; choose = null; picked = -1; arrows = []; replay(); show(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (fighting) return fighting.skip(); $('promo').hidden = true; choose = null; picked = -1; arrows = []; replay(); show(); } });
 
 // ---- for Claude ----
 window.chess = {
   position: () => ({ fen: E.fen(st), ply: ms.length, moves: sans.join(' '), turn: st.turn ? 'black' : 'white', players, level, over }),
   // Plays a move for the side Claude has. The answer comes when it is Claude's turn again or the game is over.
   async move(san, ply, text = '') {
-    if (over) return 'refused: the game is over'; if (who() !== 'claude') return 'refused: it is not Claude’s turn'; if (ply !== ms.length) return 'refused: the board has changed';
+    if (fighting) fighting.skip(); if (over) return 'refused: the game is over'; if (who() !== 'claude') return 'refused: it is not Claude’s turn'; if (ply !== ms.length) return 'refused: the board has changed';
     const m = E.legal(st).find(x => E.san(st, x).replace(/[+#]/g, '') === san.replace(/[+#]/g, '')); if (!m) return 'refused: not a legal move';
-    const done = new Promise(f => { const t = setTimeout(() => f('waiting'), 15000); sleepers.push(() => { if (!over && who() === 'stockfish') return false; clearTimeout(t); f('ok'); return true; }); });
+    const done = new Promise(f => { const t = setTimeout(() => f('waiting'), 20000); sleepers.push(() => { if (!over && who() === 'stockfish') return false; clearTimeout(t); f('ok'); return true; }); });
     play(m, `Claude: ${words(st, m)}.${text ? ' ' + text : ''}`); await done; return this.position();
   },
 };

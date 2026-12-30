@@ -2,7 +2,7 @@
 
 A 3D chess set you play in your web browser. Drag the pieces, look around the table, and play against Stockfish, a friend, or Claude.
 
-![The chess set](screenshot.jpg)
+![A castle taking aim](screenshot.jpg)
 
 ## Start it
 
@@ -25,8 +25,15 @@ The board opens at http://localhost:8792. It runs only on your own computer. Clo
 | Get help | **Hint** shows a good move as a blue arrow |
 | Take a move back | **Undo** |
 | See the other side | **Turn** |
+| Skip a fight | Click anywhere, or switch them off with **Fights on** |
 
 White and Black can each be You, Claude or Stockfish. Stockfish has five levels, from a gentle beginner to full strength. All the rules are in, including castling, en passant and choosing a piece when a pawn reaches the end. The game is saved in your browser, so you can come back to it.
+
+## The fights
+
+When a castle takes a piece, the camera moves in, the ballista on its roof turns, and it shoots. The other pieces do not fight yet.
+
+The version from before the fights is kept under the tag `classic`.
 
 ## Let Claude play
 
@@ -46,9 +53,12 @@ Add a name to the address, such as `http://localhost:8792/?second`, to keep a se
 | File | What it does |
 | --- | --- |
 | `index.html` | The page, the buttons and the game |
-| `scene.js` | The 3D board and pieces, drawn with plain WebGL 2 and no libraries |
+| `scene.js` | The 3D board and pieces, drawn with plain WebGL 2 and no libraries. It uses deferred shading, physically based materials and four lamps with shadow maps |
 | `rules.js` | The chess rules |
+| `textures/` | Photographed rock and planks |
 | `server.py` | Serves the page and talks to Stockfish |
 | `Play Chess.bat` | Starts it all |
+
+The rock and wood pictures are *Castle Wall Slates* and *Medieval Wood* from [Poly Haven](https://polyhaven.com), free for any use (CC0).
 
 Stockfish is made by the Stockfish developers and has its own licence, the GPL v3.
