@@ -4,6 +4,8 @@ A 3D chess set for two or four players. Drag the pieces, look around the table, 
 
 ![The witch queen burns a soldier](screenshot.jpg)
 
+**[Play it in your browser](https://mikeoverbay.github.io/Bryce-chess/)**, nothing to install.
+
 ## Install it
 
 For Windows 11: download `Bryces-Chess-Set-Setup.exe` from the [releases](../../releases), open it and click **Install**. Everything is inside, Stockfish too. The game gets a shortcut on the desktop and a window of its own. Remove it in Settings, under Apps.
