@@ -139,7 +139,8 @@ vec3 bumps(vec3 n, float h, float k){ vec3 a = dFdx(W), b = dFdy(W), r1 = cross(
 Surf surface(){
   Surf s; s.n = normalize(N); if (dot(s.n, eye - W) < 0.) s.n = -s.n; s.metal = 0.; s.occ = 1.; s.rough = .5; s.shine = 0.; s.fire = 0.; s.base = tint;
   if (fade > 0. && fract(PIXEL * fract(dot(gl_FragCoord.xy, vec2(.06711056,.00583715)))) < fade) discard;
-  if (kind == 1) {
+  if (kind == 0) { vec3 q = L + seed * 3.7; s.base = wood(q.yxz * vec3(1., 1.3, 1.3), tint, tint * vec3(.72,.62,.5)); s.rough = .27 + .12 * fbm(L * 9. + seed); s.occ = .55 + .45 * smoothstep(0., .5, L.y); }      // turned wood
+  else if (kind == 1) {
     vec2 b = W.xz + 4.; vec2 c = floor(b); s.shine = 1.; s.rough = .2;
     if (b.x > 0. && b.y > 0. && b.x < 8. && b.y < 8.) {
       bool dark = mod(c.x + c.y, 2.) > .5; float id = c.x + c.y * 8.; vec3 q = vec3(W.x, id * 1.7, W.z + id * 2.3); if (mod(c.x * 3. + c.y * 5., 4.) < 2.) q.xz = vec2(W.x + id, W.z);
@@ -253,6 +254,7 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
     const geo = prog(VS, GEOMETRY), deep = prog(VS, `#version 300 es\nprecision mediump float; in vec3 W, N, L, T; void main(){}`), glass = prog(VS, MIRROR), lit = prog(FULL, LIGHTING), flat3 = prog(VS, FLAT), smooth = prog(FULL, SMOOTH), empty = gl.createVertexArray();
     const upload = (m, old) => { const g = old || { vao: gl.createVertexArray(), a: gl.createBuffer(), b: gl.createBuffer(), c: gl.createBuffer(), d: gl.createBuffer() }; gl.bindVertexArray(g.vao); [[g.a, m.p], [g.b, m.n], [g.c, m.t], [g.d, m.b]].forEach(([b, d], i) => { if (!d) return; gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), old ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 0, 0); }); g.n = m.p.length / 3; return g; };
     const MESH = [], ROUGH = [], STAND = []; for (const k of [1, 2, 3, 5, 6]) { MESH[k] = upload(Figures.build(k)); ROUGH[k] = upload(Figures.build(k, 0)); STAND[k] = Figures.palette(k); }      // rough ones for shadows and reflections
+    const WOOD = [], WOOD2 = []; for (let k = 1; k < 7; k++) { WOOD[k] = upload(Wooden.build(k, 1)); WOOD2[k] = upload(Wooden.build(k, 0)); }
     MESH[4] = ROUGH[4] = upload(castle()); const FRAME = upload(frame()), LIMB = upload(limb()), DART = upload(dart()), CORD = upload(cord()), PEBBLE = upload(pebble());
     const puffMesh = upload({ p: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0], n: new Array(18).fill(0), t: [-1, -1, 1, 1, -1, 1, 1, 1, 1, -1, -1, 1, 1, 1, 1, -1, 1, 1] });
     // the photographed rock and planks: colour, normal and roughness, two layers each
@@ -281,7 +283,8 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
 
     // dress: the colours of the clothes and of the trim, for White and for Black
     // cine: { k, eye, at } takes the camera from the player's view (k = 0) to a view of its own (k = 1)
-    const S = { top: 0, bottom: 0, pieces: [], dress: [[[.6, .54, .41], [.025, .085, .36]], [[.2, .012, .016], [.022, .019, .026]]], fallen: [], scorch: [], flame: null, bolts: [], bits: [], puffs: [], cine: null, marks: new Float32Array(64), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
+    // wooden: true shows the classic turned pieces instead of the living ones
+    const S = { wooden: false, top: 0, bottom: 0, pieces: [], dress: [[[.6, .54, .41], [.025, .085, .36]], [[.2, .012, .016], [.022, .019, .026]]], fallen: [], scorch: [], flame: null, bolts: [], bits: [], puffs: [], cine: null, marks: new Float32Array(64), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
     let eye = [0, 1, 1], look_ = [0, .1, 0], VP = null, SHIFT = 0, CW = 1, CH = 1, queued = false, before = 0, slow = 14, sharp = 1, rest = 0, seen = '';
     const FOV = .56;
     function camera() {
@@ -300,7 +303,7 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       if (q.bolt) list.push([DART, chain(F, move(0, .034, nock[2] + .172))]);
       return list;
     }
-    const LIGHT = [.74, .5, .25], PALE = [1.5, 1.3, 1.0], SOOT = [.3, .25, .27];
+    const LIGHT = [.74, .5, .25], BROWN = [.075, .034, .024], PALE = [1.5, 1.3, 1.0], SOOT = [.3, .25, .27];
     const draw = g => { gl.bindVertexArray(g.vao); gl.drawArrays(gl.TRIANGLES, 0, g.n); };
     const I = move(0, 0, 0), FLIP = size(1, -1, 1);
     // where a joint is now: its matrix, or the place of a point given from the joint in the figure's own size
@@ -313,7 +316,8 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       for (const o of [...S.pieces, ...S.fallen]) {
         if (o.burn >= 1 || o.fade >= 1) continue;
         const M = body(o), k = o.v & 7, black = o.v > 8, glow = o.glow || 0, more = { burn: o.burn || 0, fade: o.fade || 0, key: (o.poseKey || '') + (o.fade > .5) };
-        if (k === 4) { const t = black ? SOOT : PALE; L.push([MESH[4], M, 4, t, o.id, glow, null, more]); for (const [g, m] of engine(o, M)) L.push([g, m, 4, t, o.id, glow, null, more]); }
+        if (S.wooden) L.push([WOOD[k], M, 0, black ? BROWN : LIGHT, (o.id % 32) + 1, glow, WOOD2[k], more]);
+        else if (k === 4) { const t = black ? SOOT : PALE; L.push([MESH[4], M, 4, t, o.id, glow, null, more]); for (const [g, m] of engine(o, M)) L.push([g, m, 4, t, o.id, glow, null, more]); }
         else L.push([MESH[k], M, 5, [black ? 1 : 0, 0, 0], (o.id % 32) + 1, glow, ROUGH[k], { ...more, pose: o.pose || STAND[k] }]);
         if (o.pin) L.push([DART, mul(bone(o, 'chest'), o.pin), 4, PALE, 1, 0, null, more]);
       }
@@ -333,7 +337,7 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       if (LIT.z !== G.z || OVER.w !== w || OVER.h !== h) { OVER.w = w; OVER.h = h; LIT.z = G.z; gl.bindFramebuffer(gl.FRAMEBUFFER, OVER.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, LIT.tex[0], 0); gl.bindFramebuffer(gl.FRAMEBUFFER, LIT.f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, G.z, 0); }
       const L = things(); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.depthMask(true);
       // 1. shadows, only when something moved
-      let key = ''; for (const [, M, , , s, , , q] of L) key += (q ? q.key : '') + M[12].toFixed(3) + M[13].toFixed(3) + M[14].toFixed(3) + M[0].toFixed(3) + M[5].toFixed(3) + M[9].toFixed(3) + s;
+      let key = S.wooden ? 'w' : ''; for (const [, M, , , s, , , q] of L) key += (q ? q.key : '') + M[12].toFixed(3) + M[13].toFixed(3) + M[14].toFixed(3) + M[0].toFixed(3) + M[5].toFixed(3) + M[9].toFixed(3) + s;
       if (key !== seen) { seen = key; gl.useProgram(deep.p); gl.viewport(0, 0, SM, SM); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.2, 2); LAMPS.forEach((l, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb[i]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(deep.u.VP, false, l.VP); for (const [g, M, , , , , low, q] of L) { if (q && q.fade > .5) continue; gl.uniformMatrix4fv(deep.u.M, false, M); gl.uniform1f(deep.u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(deep.u.bones, false, q.pose); draw(low || g); } gl.uniform1f(deep.u.skinned, 0); gl.uniformMatrix4fv(deep.u.M, false, I); draw(top); draw(side); }); gl.disable(gl.POLYGON_OFFSET_FILL); }
       bind(0, gl.TEXTURE_2D, tex); bind(1, gl.TEXTURE_2D, dots); bind(2, gl.TEXTURE_2D_ARRAY, skin);
       const begin = p => { const u = p.u; gl.useProgram(p.p); gl.uniformMatrix4fv(u.VP, false, VP); gl.uniform3fv(u.eye, eye); gl.uniform1i(u.labels, 0); gl.uniform1i(u.dots, 1); gl.uniform1i(u.skin, 2); gl.uniform1f(u.ready, ready); if (u.mark) gl.uniform1fv(u.mark, S.marks); gl.uniform1f(u.clock, now / 1000 % 1000); gl.uniform4fv(u.scorch, [0, 1, 2, 3].flatMap(i => { const q = S.scorch[i]; return q ? [q.x, q.z, q.a, q.heat] : [0, 0, 0, 0]; })); return u; };
@@ -370,12 +374,12 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
     // the nearest piece under a point: each piece counts as an upright cylinder, a little slimmer at the top
     function pick(px, py) {
       const d = ray(px, py); let best = null, far = 1e9;
-      for (const o of S.pieces) { const k = o.v & 7, H = TALL[k] * (o.scale || 1); for (let i = 0; i <= 12; i += .5) { const y = o.y + H * i / 12, t = (y - eye[1]) / d[1], R = (k === 4 ? .34 : WIDE[k] * (i > 9 ? .7 : 1)) * (o.scale || 1) ; if (t > 0 && t < far && Math.hypot(eye[0] + d[0] * t - o.x, eye[2] + d[2] * t - o.z) < R) { far = t; best = o; } } }
+      for (const o of S.pieces) { const k = o.v & 7, H = (S.wooden ? Wooden.TALL : TALL)[k] * (o.scale || 1); for (let i = 0; i <= 12; i += .5) { const y = o.y + H * i / 12, t = (y - eye[1]) / d[1], R = (S.wooden ? Wooden.reach(k, i) : k === 4 ? .34 : WIDE[k] * (i > 9 ? .7 : 1)) * (o.scale || 1) ; if (t > 0 && t < far && Math.hypot(eye[0] + d[0] * t - o.x, eye[2] + d[2] * t - o.z) < R) { far = t; best = o; } } }
       return best;
     }
     const ask = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
     new ResizeObserver(ask).observe(canvas);
     return Object.assign(S, { gl, tools: { inverse, mul, at, chain, norm, sub, body, aim, PIVOT, TALL, bone, point }, quality: () => sharp, draw: ask, now: () => render(), pick, ground, square, spot, screen(x, y, z) { const v = [0, 1, 2, 3].map(r => VP[r] * x + VP[4 + r] * y + VP[8 + r] * z + VP[12 + r]); return [(v[0] / v[3] + 1) / 2 * CW, (1 - v[1] / v[3]) / 2 * CH]; } });
   }
-  return { create, kit: { mul, sub, dot, cross, norm, move, size, rotX, rotY, turnAbout, chain, at, tri3, quad3, block, round, rich } };
+  return { create, kit: { mul, sub, dot, cross, norm, move, size, rotX, rotY, turnAbout, chain, at, tri3, quad3, block, round, rich, shape, tri, lathe } };
 })();

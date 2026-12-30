@@ -54,7 +54,7 @@ button:disabled{opacity:.45;cursor:default}
     <label>Black<select id="black"></select></label>
     <label>Stockfish<select id="level"><option value="1">Beginner</option><option value="2">Easy</option><option value="3">Club player</option><option value="4">Strong</option><option value="5">Full power</option></select></label>
   </div>
-  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="colours" aria-expanded="false" aria-controls="dress">Colours</button><button id="new">New game</button></div>
+  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="set">Wooden set</button><button id="colours" aria-expanded="false" aria-controls="dress">Colours</button><button id="new">New game</button></div>
   <p id="tip">Drag a piece to move it. Drag the table to look around, wheel to zoom. Right-drag an arrow to ask about a move. Click to skip a fight.</p>
 </footer>
 <section id="dress" aria-label="Colours of the clothes" hidden><h2>Colours</h2><div id="sides"></div><div class="row"><button id="plain">As before</button><button id="dressed">Done</button></div></section>
@@ -62,6 +62,7 @@ button:disabled{opacity:.45;cursor:default}
 <script src="rules.js"></script>
 <script src="scene.js"></script>
 <script src="figures.js"></script>
+<script src="wooden.js"></script>
 <script src="fights.js"></script>
 <script>
 const E = Engine, $ = id => document.getElementById(id), KEY = 'bryce-chess' + location.search;   // a ?name in the address keeps a second game apart
@@ -70,6 +71,7 @@ const BLUE = [.16, .5, 1], ORANGE = [1, .45, .06];
 let view; try { view = Scene.create($('view')); } catch (e) { $('status').textContent = e.message; throw e; }
 
 // ---- the game ----
+view.wooden = localStorage.getItem('bryce-chess-set') === 'wooden';
 let ms = [], players = ['you', 'stockfish'], level = 2, st, sans, keys, over, say = '', picked = -1, arrows = [], busy = '', armed = 0, fighting = null, fights = localStorage.getItem('bryce-chess-fights') !== 'off';
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { ms = d.ms; players = d.players; level = d.level; say = d.say || ''; } } catch {}
 const save = () => localStorage.setItem(KEY, JSON.stringify({ ms, players, level, say }));
@@ -93,7 +95,7 @@ function replay() {
   }
   ms = ms.slice(0, good); over = E.result(st, keys);
   for (const p of all) {                                      // where each piece should stand now
-    const side = p.v >> 3, [x, z] = view.spot(p.sq), rot = side ? 0 : Math.PI;
+    const side = p.v >> 3, [x, z] = view.spot(p.sq), rot = (side ? 0 : Math.PI) + (view.wooden && (p.v & 7) === 2 ? .95 : 0);
     const goal = p.out < 0 ? { x, z, y: 0, scale: 1 } : { x: (p.out - 7) * .62, z: side ? 5.45 : -5.45, y: -.42, scale: .8 };
     let o = view.pieces.find(q => q.id === p.id); if (!o) view.pieces.push(o = { id: p.id, ...goal, goal });
     o.v = p.v; o.rot = rot; o.sq = p.out < 0 ? p.sq : -1;
@@ -105,7 +107,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Figures walk to their new square, and the knight rides; it jumps when somebody is in the way. Castles, and pieces that leave the board, hop.
 function walk(o, goal) {
   settle(o); if (calm || document.hidden) { Object.assign(o, goal); o.move = null; return; }
-  const D = Math.hypot(goal.x - o.x, goal.z - o.z), k = o.v & 7, march = k !== 4 && D > .7 && o.y < .05 && goal.y === 0 && o.scale === 1;
+  const D = Math.hypot(goal.x - o.x, goal.z - o.z), k = o.v & 7, march = !view.wooden && k !== 4 && D > .7 && o.y < .05 && goal.y === 0 && o.scale === 1;
   o.move = { a: { x: o.x, y: o.y, z: o.z, scale: o.scale }, b: goal, D, march, t: performance.now(), long: march ? Math.min(1900, 420 + D * (k === 2 ? 370 : 480)) : 420, over: march && k === 2 ? inTheWay(o, goal) : 0, hop: Math.min(1.1, .25 + .12 * D) }; tick();
 }
 let ticking = false;
@@ -135,7 +137,7 @@ function show() {
   $('status').textContent = over === 'checkmate' ? `Checkmate! ${st.turn ? 'White' : 'Black'} wins.` : over ? `A draw: ${over}.` : who() === 'you' ? (players.includes('you') && players[0] !== players[1] ? 'Your move.' : `${side} to move.`) + check : `${WHO[who()]} is thinking…${check}`;
   $('say').textContent = say; const o = E.opening(keys); $('opening').textContent = o ? `${o.name}: ${o.note[0].toLowerCase() + o.note.slice(1)}` : '';
   $('white').value = players[0]; $('black').value = players[1]; $('level').value = level; $('level').disabled = !players.includes('stockfish');
-  $('undo').disabled = !ms.length || !!fighting; for (const id of ['new', 'white', 'black']) $(id).disabled = !!fighting; document.body.classList.toggle('fight', !!fighting); if (fighting) $('status').textContent = 'Attack!'; $('fights').textContent = fights ? 'Fights on' : 'Fights off'; $('fights').setAttribute('aria-pressed', fights); $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
+  $('undo').disabled = !ms.length || !!fighting; for (const id of ['new', 'white', 'black']) $(id).disabled = !!fighting; document.body.classList.toggle('fight', !!fighting); if (fighting) $('status').textContent = 'Attack!'; $('fights').textContent = fights ? 'Fights on' : 'Fights off'; $('fights').setAttribute('aria-pressed', fights); $('fights').disabled = $('colours').disabled = view.wooden; $('set').textContent = view.wooden ? 'Living set' : 'Wooden set'; $('hint').disabled = !mine(); $('new').textContent = armed ? 'Sure?' : 'New game';
 }
 const post = async (path, body) => { const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw Error(r.status); return r.headers.get('Content-Type').includes('json') ? r.json() : null; };
 function next() {                                             // whoever is not a person gets asked for a move
@@ -151,7 +153,7 @@ function next() {                                             // whoever is not 
 }
 function play(m, text) { say = text || ''; arrows = []; armed = 0; ms.push(E.uci(m)); picked = -1;
   const done = () => { replay(); busy = ''; next(); wake(); }, a = view.pieces.find(p => p.sq === m.from), b = view.pieces.find(p => p.sq === (m.flag === 1 ? m.to + (st.turn ? -8 : 8) : m.to));
-  if (fights && !calm && !document.hidden && m.cap && a && b) fight(a, b, done); else done();
+  if (fights && !view.wooden && !calm && !document.hidden && m.cap && a && b) fight(a, b, done); else done();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) fighting?.skip(); });
 let sleepers = []; const wake = () => { sleepers = sleepers.filter(f => !f()); };
@@ -177,6 +179,8 @@ const change = (side, kit) => wear(dress.map((k, s) => s === +side ? kit : k));
 $('sides').onclick = e => { const b = e.target.closest('button'); if (b) change(b.dataset.side, KITS[b.dataset.kit].slice(1)); };
 $('sides').oninput = e => { const { side, part } = e.target.dataset; change(side, dress[side].map((c, i) => i === +part ? e.target.value : c)); };
 function closet(open) { $('dress').style.bottom = document.querySelector('footer').offsetHeight - 14 + 'px'; $('dress').hidden = !open; $('colours').setAttribute('aria-expanded', open); $(open ? 'dressed' : 'colours').focus({ preventScroll: true }); }
+// the classic wooden set and back; the game goes on as it stands
+$('set').onclick = () => { view.wooden = !view.wooden; localStorage.setItem('bryce-chess-set', view.wooden ? 'wooden' : 'living'); if (view.wooden && !$('dress').hidden) closet(false); sweep(); for (const o of view.pieces) if (o.move) { Object.assign(o, o.move.b); o.move = null; settle(o); } replay(); show(); };
 $('colours').onclick = () => closet($('dress').hidden); $('dressed').onclick = () => closet(false); $('plain').onclick = () => wear(FIRST); wear(dress);
 $('turn').onclick = () => spin(Math.round(view.yaw / Math.PI) * Math.PI + Math.PI);
 const worth = s => s.mate !== undefined ? (s.mate > 0 ? 100000 - s.mate : -100000 - s.mate) : s.cp || 0;

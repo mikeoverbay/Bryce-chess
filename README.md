@@ -26,6 +26,7 @@ The board opens at http://localhost:8792. It runs only on your own computer. Clo
 | Take a move back | **Undo** |
 | See the other side | **Turn** |
 | Change the uniforms | **Colours**: ten ready-made sets for each side, or any two colours you like |
+| Play with plain pieces | **Wooden set** swaps in classic turned pieces that do not fight. **Living set** brings the people back |
 | Skip a fight | Click anywhere, or switch them off with **Fights on** |
 
 White and Black can each be You, Claude or Stockfish. Stockfish has five levels, from a gentle beginner to full strength. All the rules are in, including castling, en passant and choosing a piece when a pawn reaches the end. The game is saved in your browser, so you can come back to it.
@@ -48,6 +49,8 @@ Beaten pieces fade from the board after 12 seconds, and scorch marks after 13.
 ![The lancer](lancer.jpg)
 
 ![Green and gold against purple and silver](colours.jpg)
+
+![The wooden set](wooden.jpg)
 
 The version from before the fights is kept under the tag `classic`.
 
@@ -72,6 +75,7 @@ Add a name to the address, such as `http://localhost:8792/?second`, to keep a se
 | `scene.js` | The 3D board and pieces, drawn with plain WebGL 2 and no libraries. It uses deferred shading, physically based materials and four lamps with shadow maps |
 | `figures.js` | The living pieces: their shapes, skeletons and movements, all built in code |
 | `fights.js` | Walking, fighting, fire and sounds |
+| `wooden.js` | The classic wooden pieces |
 | `export.js` | Writes the living pieces as MD5 models: `node export.js folder` |
 | `rules.js` | The chess rules |
 | `textures/` | Photographed rock and planks |
