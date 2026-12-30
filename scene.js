@@ -153,7 +153,7 @@ void main(){
     const SUN = norm([-.5, 1, .22]), SVP = mul(ortho(8, 1, 30), look(SUN.map(x => x * 15), [0, 0, 0]));
 
     const S = { top: 0, bottom: 0, pieces: [], marks: new Float32Array(64), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
-    let eye = [0, 1, 1], VP = null, SHIFT = 0, CW = 1, CH = 1, queued = false, before = 0, slow = 14, sharp = 1;
+    let eye = [0, 1, 1], VP = null, SHIFT = 0, CW = 1, CH = 1, queued = false, before = 0, slow = 14, sharp = 1, rest = 0;
     const FOV = .56;
     function camera() {
       const asp = CW / CH, free = Math.max(.3, 1 - (S.top + S.bottom) / CH), dist = S.zoom * 5.55 / (Math.tan(FOV / 2) * Math.min(asp, 1.22 * free)), t = [0, .1, 0];
@@ -164,10 +164,11 @@ void main(){
     const LIGHT = [.74, .5, .25], DARK = [.075, .034, .024];
     const draw = g => { gl.bindVertexArray(g.vao); gl.drawArrays(gl.TRIANGLES, 0, g.n); };
     const I = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
-    function render() {
+    function render(still) {
       queued = false; const now = performance.now(), gap = now - before; before = now;
       if (gap < 120) { slow = slow * .85 + gap * .15; if (slow > 26 && sharp > .6) { sharp *= .82; slow = 14; } }
-      const r = Math.min(devicePixelRatio || 1, 1.5) * sharp, w = Math.max(1, Math.round(canvas.clientWidth * r)), h = Math.max(1, Math.round(canvas.clientHeight * r));
+      clearTimeout(rest); if (still !== true && sharp < 1) rest = setTimeout(() => render(true), 180);      // nothing moves any more: one sharp picture
+      const r = Math.min(devicePixelRatio || 1, 1.5) * (still === true ? 1 : sharp), w = Math.max(1, Math.round(canvas.clientWidth * r)), h = Math.max(1, Math.round(canvas.clientHeight * r));
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       CW = canvas.clientWidth || 1; CH = canvas.clientHeight || 1; camera();
       gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
@@ -207,7 +208,7 @@ void main(){
     }
     const ask = () => { if (!queued) { queued = true; requestAnimationFrame(render); } };
     new ResizeObserver(ask).observe(canvas);
-    return Object.assign(S, { gl, quality: () => sharp, draw: ask, now: render, pick, ground, square, spot, screen(x, y, z) { const v = [0, 1, 2, 3].map(r => VP[r] * x + VP[4 + r] * y + VP[8 + r] * z + VP[12 + r]); return [(v[0] / v[3] + 1) / 2 * CW, (1 - v[1] / v[3]) / 2 * CH]; } });
+    return Object.assign(S, { gl, quality: () => sharp, draw: ask, now: () => render(), pick, ground, square, spot, screen(x, y, z) { const v = [0, 1, 2, 3].map(r => VP[r] * x + VP[4 + r] * y + VP[8 + r] * z + VP[12 + r]); return [(v[0] / v[3] + 1) / 2 * CW, (1 - v[1] / v[3]) / 2 * CH]; } });
   }
   return { create };
 })();
