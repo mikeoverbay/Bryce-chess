@@ -38,6 +38,8 @@ view.wooden = localStorage.getItem('bryce-chess-set') === 'wooden';
 sizer(); fuller();
 let ms = [], players = ['you', 'stockfish'], level = 2, st, sans, keys, over, say = '', picked = -1, arrows = [], busy = '', armed = 0, fighting = null, fights = localStorage.getItem('bryce-chess-fights') !== 'off';
 try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) { ms = d.ms; players = d.players; level = d.level; say = d.say || ''; } } catch {}
+// Claude can only play where a Claude session can reach the page, so visitors to a web site do not get that choice
+if (!['localhost', '127.0.0.1'].includes(location.hostname)) { delete WHO.claude; players = players.map(p => p === 'claude' ? 'stockfish' : p); }
 const save = () => localStorage.setItem(KEY, JSON.stringify({ ms, players, level, say }));
 const cap = s => s[0].toUpperCase() + s.slice(1);
 const find = (s, u) => E.legal(s).find(m => E.uci(m) === u);
