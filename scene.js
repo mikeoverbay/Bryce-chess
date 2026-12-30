@@ -125,7 +125,7 @@ out vec2 uv; void main(){ uv = vec2(gl_VertexID & 1, gl_VertexID >> 1) * 2.; gl_
   const SURFACE = `#version 300 es
 precision highp float; precision highp sampler2DArray;
 in vec3 W, N, L, T;
-uniform int kind; uniform vec3 eye, tint; uniform float seed, glow, ready, burn, fade, clock; uniform vec4 scorch[4]; uniform sampler2D labels, dots; uniform sampler2DArray skin; uniform float mark[64];
+uniform int kind; uniform vec3 eye, tint; uniform float seed, glow, ready, burn, fade, clock; uniform vec4 scorch[4]; uniform vec3 cloth, trim; uniform sampler2D labels, dots; uniform sampler2DArray skin; uniform float mark[64];
 // smooth noise from one look into a small picture of random dots
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); vec2 q = textureLod(dots, (i.xy + vec2(37., 17.) * i.z + f.xy + .5) / 256., 0.).rg; return mix(q.r, q.g, f.z); }
 float fbm(vec3 p){ return vn(p) * .55 + vn(p * 2.1) * .3 + vn(p * 4.3) * .15; }
@@ -165,8 +165,8 @@ Surf surface(){
   } else if (kind == 5) {                                                                                           // the living pieces; tint.r is 0 for White and 1 for Black
     int k = int(T.z + .5); vec2 uv = T.xy; float D = tint.r, worn = fbm(L * 26. + seed), big = fbm(L * 7. + seed * 2.), fine = smoothstep(.0085, .002, length(fwidth(L))); vec3 steel = mix(vec3(.64,.645,.67), vec3(.2,.19,.21), D); s.occ = .92;
     if (k == 20) { s.base = mix(vec3(.56,.31,.2), vec3(.4,.27,.19), D) * (.82 + .3 * worn); s.rough = .52; }
-    else if (k == 21 || k == 35) { s.base = mix(vec3(.6,.54,.41), vec3(.2,.012,.016), D) * (.72 + .45 * big); s.n = bumps(s.n, (sin(uv.x * 1100.) * sin(uv.y * 1100.) * .00025 + fbm(L * 60.) * .0012) * fine, 1.); s.rough = .86; }
-    else if (k == 22) { s.base = mix(vec3(.025,.085,.36), vec3(.022,.019,.026), D) * (.7 + .5 * big); s.n = bumps(s.n, fbm(L * 60.) * .0012 * fine, 1.); s.rough = .7; }
+    else if (k == 21 || k == 35) { s.base = cloth * (.72 + .45 * big); s.n = bumps(s.n, (sin(uv.x * 1100.) * sin(uv.y * 1100.) * .00025 + fbm(L * 60.) * .0012) * fine, 1.); s.rough = .86; }
+    else if (k == 22) { s.base = trim * (.7 + .5 * big); s.n = bumps(s.n, fbm(L * 60.) * .0012 * fine, 1.); s.rough = .7; }
     else if (k == 23) { s.base = steel * (.8 + .25 * big); s.metal = 1.; s.rough = .26 + .3 * worn; s.n = bumps(s.n, worn * .0016 * fine, 1.); }
     else if (k == 24) { vec2 q = uv * 85.; q.x += .5 * mod(floor(q.y), 2.); q = fract(q) - .5; float ring = smoothstep(.17, .05, abs(length(q) - .34)), v = mix(.62, ring, fine); s.base = steel * .8 * (.16 + .9 * v); s.metal = .9; s.rough = .42; s.n = bumps(s.n, ring * .0014 * fine, 1.); }
     else if (k == 25) { s.base = vec3(.125,.055,.024) * (.55 + .8 * worn); s.rough = .58; s.n = bumps(s.n, fbm(L * 90.) * .001 * fine, 1.); }
@@ -279,8 +279,9 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
     function fitTarget(o, w, h, depth) { if (o.w === w && o.h === h) return; for (const x of o.tex) gl.deleteTexture(x); if (o.z && o.own) gl.deleteTexture(o.z); o.w = w; o.h = h; o.tex = o.list.map(f => setTex(o, f, w, h)); o.own = !depth; o.z = depth || setTex(o, gl.DEPTH_COMPONENT24, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, o.f); o.tex.forEach((x, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, x, 0)); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, o.z, 0); gl.drawBuffers(o.tex.map((_, i) => gl.COLOR_ATTACHMENT0 + i)); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw Error('This graphics card cannot draw the set.'); }
     const G = target([gl.RGBA8, gl.RGB10_A2, gl.RGBA8]), MIR = target([gl.RGBA8]), LIT = { ...target([gl.RGBA8]) }, OVER = { f: gl.createFramebuffer() };
 
+    // dress: the colours of the clothes and of the trim, for White and for Black
     // cine: { k, eye, at } takes the camera from the player's view (k = 0) to a view of its own (k = 1)
-    const S = { top: 0, bottom: 0, pieces: [], fallen: [], scorch: [], flame: null, bolts: [], bits: [], puffs: [], cine: null, marks: new Float32Array(64), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
+    const S = { top: 0, bottom: 0, pieces: [], dress: [[[.6, .54, .41], [.025, .085, .36]], [[.2, .012, .016], [.022, .019, .026]]], fallen: [], scorch: [], flame: null, bolts: [], bits: [], puffs: [], cine: null, marks: new Float32Array(64), arrows: [], yaw: 0, pitch: 1.08, zoom: 1 };
     let eye = [0, 1, 1], look_ = [0, .1, 0], VP = null, SHIFT = 0, CW = 1, CH = 1, queued = false, before = 0, slow = 14, sharp = 1, rest = 0, seen = '';
     const FOV = .56;
     function camera() {
@@ -336,7 +337,7 @@ void main(){ vec3 m = texture(pic, uv).rgb; float a = g(texture(pic, uv + vec2(-
       if (key !== seen) { seen = key; gl.useProgram(deep.p); gl.viewport(0, 0, SM, SM); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.2, 2); LAMPS.forEach((l, i) => { gl.bindFramebuffer(gl.FRAMEBUFFER, fb[i]); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniformMatrix4fv(deep.u.VP, false, l.VP); for (const [g, M, , , , , low, q] of L) { if (q && q.fade > .5) continue; gl.uniformMatrix4fv(deep.u.M, false, M); gl.uniform1f(deep.u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(deep.u.bones, false, q.pose); draw(low || g); } gl.uniform1f(deep.u.skinned, 0); gl.uniformMatrix4fv(deep.u.M, false, I); draw(top); draw(side); }); gl.disable(gl.POLYGON_OFFSET_FILL); }
       bind(0, gl.TEXTURE_2D, tex); bind(1, gl.TEXTURE_2D, dots); bind(2, gl.TEXTURE_2D_ARRAY, skin);
       const begin = p => { const u = p.u; gl.useProgram(p.p); gl.uniformMatrix4fv(u.VP, false, VP); gl.uniform3fv(u.eye, eye); gl.uniform1i(u.labels, 0); gl.uniform1i(u.dots, 1); gl.uniform1i(u.skin, 2); gl.uniform1f(u.ready, ready); if (u.mark) gl.uniform1fv(u.mark, S.marks); gl.uniform1f(u.clock, now / 1000 % 1000); gl.uniform4fv(u.scorch, [0, 1, 2, 3].flatMap(i => { const q = S.scorch[i]; return q ? [q.x, q.z, q.a, q.heat] : [0, 0, 0, 0]; })); return u; };
-      const put = (u, [g, M, kind, tint, seed, glow, low, q], flip) => { gl.uniform1f(u.burn, q ? q.burn : 0); gl.uniform1f(u.fade, q ? q.fade : 0); gl.uniform1f(u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(u.bones, false, q.pose); gl.uniform1i(u.kind, kind); gl.uniform3fv(u.tint, tint); gl.uniform1f(u.seed, seed); gl.uniform1f(u.glow, glow); gl.uniformMatrix4fv(u.M, false, flip ? mul(FLIP, M) : M); draw(flip && low ? low : g); };
+      const put = (u, [g, M, kind, tint, seed, glow, low, q], flip) => { if (kind === 5) { const d = S.dress[tint[0]]; gl.uniform3fv(u.cloth, d[0]); gl.uniform3fv(u.trim, d[1]); } gl.uniform1f(u.burn, q ? q.burn : 0); gl.uniform1f(u.fade, q ? q.fade : 0); gl.uniform1f(u.skinned, q && q.pose ? 1 : 0); if (q && q.pose) gl.uniformMatrix4fv(u.bones, false, q.pose); gl.uniform1i(u.kind, kind); gl.uniform3fv(u.tint, tint); gl.uniform1f(u.seed, seed); gl.uniform1f(u.glow, glow); gl.uniformMatrix4fv(u.M, false, flip ? mul(FLIP, M) : M); draw(flip && low ? low : g); };
       // 2. the pieces upside down, seen in the polish
       gl.bindFramebuffer(gl.FRAMEBUFFER, MIR.f); gl.viewport(0, 0, MIR.w, MIR.h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       { const u = begin(glass); gl.uniform3fv(u.lamp, LAMPS[0].p); gl.uniform3fv(u.lampColor, LAMPS[0].c); for (const q of L) if (Math.abs(q[1][12]) < E && Math.abs(q[1][14]) < E) put(u, q, true); }

@@ -21,6 +21,7 @@ body.fight .row{pointer-events:none}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:end;pointer-events:auto}
 .row+.row{margin-top:9px}
 label{display:grid;gap:3px;font-size:13px;color:#c0b59f;flex:1 1 84px;min-width:0;max-width:210px}
+body.fight #dress{display:none}
 select{width:100%;min-width:0;text-overflow:ellipsis}
 button,select{font:inherit;color:#efe6d6;background:#1b201c;border:1px solid #4a4a3b;border-radius:7px;padding:9px 13px;min-height:42px;cursor:pointer}
 button{flex:1 1 auto;max-width:170px;white-space:nowrap}
@@ -30,6 +31,14 @@ button:disabled{opacity:.45;cursor:default}
 :focus-visible{outline:3px solid #e2b869;outline-offset:2px}
 #new{background:#e2b869;border-color:#e2b869;color:#1c1406;font-weight:600}
 #tip{margin:9px 0 0;font-size:13px;color:#a79d8a}
+#dress{position:fixed;right:18px;bottom:200px;width:min(330px,calc(100vw - 24px));max-height:calc(100vh - 230px);overflow:auto;background:#161a17f0;border:1px solid #e2b869;border-radius:10px;padding:14px 16px 16px}
+#dress[hidden]{display:none}
+#dress h2{margin:0;font:600 19px/1.3 Georgia,serif;color:#e2b869}
+#dress fieldset{border:0;margin:10px 0 0;padding:0;min-width:0}#dress legend{padding:0;margin-bottom:6px;font-weight:600}
+.kits{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}
+.kits button{padding:0;min-height:40px;max-width:none;border:2px solid #4a4a3b}.kits button[aria-pressed=true]{border-color:#efe6d6;outline:2px solid #e2b869}
+.own{display:flex;gap:8px;margin-top:8px}.own label{flex:1;max-width:none}.own input{width:100%;height:38px;padding:3px;border:1px solid #4a4a3b;border-radius:7px;background:#1b201c;cursor:pointer}
+#dress .row{margin-top:12px}
 #promo{position:fixed;inset:0;display:grid;place-items:center;background:#0009}
 #promo[hidden]{display:none}
 #promo div{background:#161a17;border:1px solid #e2b869;border-radius:10px;padding:18px;display:flex;flex-wrap:wrap;gap:8px;max-width:340px}
@@ -45,9 +54,10 @@ button:disabled{opacity:.45;cursor:default}
     <label>Black<select id="black"></select></label>
     <label>Stockfish<select id="level"><option value="1">Beginner</option><option value="2">Easy</option><option value="3">Club player</option><option value="4">Strong</option><option value="5">Full power</option></select></label>
   </div>
-  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="new">New game</button></div>
+  <div class="row"><button id="undo">Undo</button><button id="hint">Hint</button><button id="turn">Turn</button><button id="fights" aria-pressed="true">Fights on</button><button id="colours" aria-expanded="false" aria-controls="dress">Colours</button><button id="new">New game</button></div>
   <p id="tip">Drag a piece to move it. Drag the table to look around, wheel to zoom. Right-drag an arrow to ask about a move. Click to skip a fight.</p>
 </footer>
+<section id="dress" aria-label="Colours of the clothes" hidden><h2>Colours</h2><div id="sides"></div><div class="row"><button id="plain">As before</button><button id="dressed">Done</button></div></section>
 <div id="promo" hidden><div role="dialog" aria-label="Choose a piece"><p>Your pawn made it! Turn it into a:</p><button data-p="q">Queen</button><button data-p="n">Knight</button><button data-p="r">Rook</button><button data-p="b">Bishop</button></div></div>
 <script src="rules.js"></script>
 <script src="scene.js"></script>
@@ -153,6 +163,21 @@ $('undo').onclick = () => { ms.pop(); replay(); while (ms.length && players.incl
 $('new').onclick = () => { if (ms.length > 1 && !over && !armed) { armed = 1; show(); setTimeout(() => { if (armed) { armed = 0; show(); } }, 4000); return; } armed = 0; ms = []; say = ''; arrows = []; busy = ''; sweep(); replay(); next(); };
 function spin(to) { const a = view.yaw, d = Math.atan2(Math.sin(to - a), Math.cos(to - a)), t = performance.now(), f = () => { const k = calm ? 1 : Math.min(1, (performance.now() - t) / 700), e = k * k * (3 - 2 * k); view.yaw = a + d * e; view.draw(); if (k < 1) requestAnimationFrame(f); }; f(); }
 $('fights').onclick = () => { fights = !fights; localStorage.setItem('bryce-chess-fights', fights ? 'on' : 'off'); fighting?.skip(); show(); };
+// ---- the colours of the clothes: ready-made sets, or any two colours ----
+const KITS = [['Cream and blue', '#cac1aa', '#3053a0'], ['Crimson and black', '#7b2227', '#2d2a30'], ['Green and gold', '#2c6b3a', '#c9982f'], ['Purple and silver', '#5a2f88', '#b9bcc6'], ['Black and gold', '#29272d', '#c9982f'], ['Navy and red', '#22386f', '#b3252c'], ['Sky and white', '#4c9ccf', '#eceef0'], ['Orange and brown', '#cc661a', '#4a2a18'], ['Pink and teal', '#d9789b', '#1c7d79'], ['White and red', '#e6e2d8', '#b3252c']];
+const FIRST = [KITS[0].slice(1), KITS[1].slice(1)], HEX = /^#[0-9a-f]{6}$/i, linear = h => [1, 3, 5].map(i => (parseInt(h.slice(i, i + 2), 16) / 255) ** 2.2);
+let dress = FIRST; try { const d = JSON.parse(localStorage.getItem('bryce-chess-colours')); if ([0, 1].every(s => [0, 1].every(i => HEX.test(d[s][i])))) dress = d; } catch {}
+$('sides').innerHTML = ['White', 'Black'].map((n, s) => `<fieldset><legend>${n}</legend><div class="kits">${KITS.map(([t, a, b], i) => `<button data-side="${s}" data-kit="${i}" title="${t}" aria-label="${n}: ${t}" style="background:linear-gradient(135deg,${a} 58%,${b} 58%)"></button>`).join('')}</div><div class="own"><label>Clothes<input type="color" data-side="${s}" data-part="0"></label><label>Trim and capes<input type="color" data-side="${s}" data-part="1"></label></div></fieldset>`).join('');
+function wear(d) {
+  dress = d; localStorage.setItem('bryce-chess-colours', JSON.stringify(d)); view.dress = d.map(s => s.map(linear)); view.draw();
+  for (const b of $('sides').querySelectorAll('button')) b.setAttribute('aria-pressed', KITS[b.dataset.kit].slice(1).join() === d[b.dataset.side].join());
+  for (const i of $('sides').querySelectorAll('input')) i.value = d[i.dataset.side][i.dataset.part];
+}
+const change = (side, kit) => wear(dress.map((k, s) => s === +side ? kit : k));
+$('sides').onclick = e => { const b = e.target.closest('button'); if (b) change(b.dataset.side, KITS[b.dataset.kit].slice(1)); };
+$('sides').oninput = e => { const { side, part } = e.target.dataset; change(side, dress[side].map((c, i) => i === +part ? e.target.value : c)); };
+function closet(open) { $('dress').style.bottom = document.querySelector('footer').offsetHeight - 14 + 'px'; $('dress').hidden = !open; $('colours').setAttribute('aria-expanded', open); $(open ? 'dressed' : 'colours').focus({ preventScroll: true }); }
+$('colours').onclick = () => closet($('dress').hidden); $('dressed').onclick = () => closet(false); $('plain').onclick = () => wear(FIRST); wear(dress);
 $('turn').onclick = () => spin(Math.round(view.yaw / Math.PI) * Math.PI + Math.PI);
 const worth = s => s.mate !== undefined ? (s.mate > 0 ? 100000 - s.mate : -100000 - s.mate) : s.cp || 0;
 $('hint').onclick = async () => {
@@ -215,7 +240,7 @@ cv.onpointerup = cv.onpointercancel = e => {
   else if (a.kind === 'look' && !a.far && picked >= 0) { if (a.s < 0 || !tryMove(picked, a.s)) { picked = -1; show(); } }
 };
 cv.addEventListener('wheel', e => { e.preventDefault(); view.zoom = Math.min(1.7, Math.max(.45, view.zoom * Math.exp(e.deltaY * .001))); view.draw(); }, { passive: false });
-addEventListener('keydown', e => { if (e.key === 'Escape') { if (fighting) return fighting.skip(); $('promo').hidden = true; choose = null; picked = -1; arrows = []; replay(); show(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (fighting) return fighting.skip(); if (!$('dress').hidden) return closet(false); $('promo').hidden = true; choose = null; picked = -1; arrows = []; replay(); show(); } });
 
 // ---- for Claude ----
 window.chess = {

@@ -25,6 +25,7 @@ The board opens at http://localhost:8792. It runs only on your own computer. Clo
 | Get help | **Hint** shows a good move as a blue arrow |
 | Take a move back | **Undo** |
 | See the other side | **Turn** |
+| Change the uniforms | **Colours**: ten ready-made sets for each side, or any two colours you like |
 | Skip a fight | Click anywhere, or switch them off with **Fights on** |
 
 White and Black can each be You, Claude or Stockfish. Stockfish has five levels, from a gentle beginner to full strength. All the rules are in, including castling, en passant and choosing a piece when a pawn reaches the end. The game is saved in your browser, so you can come back to it.
@@ -45,6 +46,8 @@ The pieces are little people who walk to their squares. When one takes another, 
 Beaten pieces fade from the board after 12 seconds, and scorch marks after 13.
 
 ![The lancer](lancer.jpg)
+
+![Green and gold against purple and silver](colours.jpg)
 
 The version from before the fights is kept under the tag `classic`.
 
